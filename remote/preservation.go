@@ -258,7 +258,7 @@ func (c *Client) uploadPreservation(ctx context.Context, m PreservationManifest,
 		}
 	}
 	digest := preservationDigest(body)
-	resp, err := c.preservationRequest(ctx, m.App, m.Archive, "preservation-manifest", url.Values{"sha256": {digest}}, body)
+	resp, err := c.preservationRequest(ctx, m.App, m.Archive, "preservation-manifest", url.Values{"sha256": {digest}}, bytes.NewReader(body))
 	if err != nil {
 		return PreservationReceipt{}, err
 	}
@@ -297,23 +297,22 @@ func (c *Client) uploadPreservationFile(ctx context.Context, m PreservationManif
 	if length != file.Size {
 		return errors.New("preservation source size changed")
 	}
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return err
-	}
 	whole := sha256.New()
+	buffer := make([]byte, min(length, 1024*1024))
 	for _, chunk := range file.Chunks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// A bounded in-memory chunk makes bytes immutable across HTTP redirects/retries.
-		body := make([]byte, int(chunk.Size))
-		if _, err := io.ReadFull(f, body); err != nil {
+		start := offset
+		offset += chunk.Size
+		part := sha256.New()
+		read, err := io.CopyBuffer(io.MultiWriter(whole, part), io.NewSectionReader(f, start, chunk.Size), buffer)
+		if err != nil {
 			return err
 		}
-		if preservationDigest(body) != chunk.SHA256 {
+		if read != chunk.Size || hex.EncodeToString(part.Sum(nil)) != chunk.SHA256 {
 			return errors.New("preservation source chunk changed")
 		}
-		_, _ = whole.Write(body)
 		if resume {
 			present, err := c.preservationChunkPresent(ctx, m, chunk)
 			if err != nil {
@@ -323,6 +322,8 @@ func (c *Client) uploadPreservationFile(ctx context.Context, m PreservationManif
 				continue
 			}
 		}
+		// The receiver verifies the same chunk digest before acknowledging the upload.
+		body := io.NewSectionReader(f, start, chunk.Size)
 		resp, err := c.preservationRequest(ctx, m.App, m.Archive, "preservation-chunk", url.Values{"sha256": {chunk.SHA256}}, body)
 		if err != nil {
 			return err
@@ -394,7 +395,7 @@ func decodePreservationResponse(r io.Reader, dst any) error {
 	return nil
 }
 
-func (c *Client) preservationRequest(ctx context.Context, app, archive, action string, query url.Values, body []byte) (*http.Response, error) {
+func (c *Client) preservationRequest(ctx context.Context, app, archive, action string, query url.Values, body io.Reader) (*http.Response, error) {
 	u, err := url.Parse(c.url(archivePath(app, archive, action)))
 	if err != nil {
 		return nil, err
@@ -404,9 +405,17 @@ func (c *Client) preservationRequest(ctx context.Context, app, archive, action s
 	if body != nil {
 		method = http.MethodPut
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
+	}
+	if section, ok := body.(*io.SectionReader); ok {
+		file, start, size := section.Outer()
+		req.ContentLength = size
+		// Reopen the same range if the HTTP client follows a 307 or 308 redirect.
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(io.NewSectionReader(file, start, size)), nil
+		}
 	}
 	req.Header.Set("content-type", "application/octet-stream")
 	resp, err := c.sendRequest(ctx, req, body != nil, true, true)

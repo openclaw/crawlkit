@@ -48,6 +48,14 @@ func TestPreservationRoundTrip(t *testing.T) {
 		digest := r.URL.Query().Get("sha256")
 		key := r.URL.Path + "/" + digest
 		if r.Method == http.MethodPut {
+			if strings.HasSuffix(r.URL.Path, "preservation-chunk") && !r.URL.Query().Has("fixture-hop") {
+				target := *r.URL
+				query := target.Query()
+				query.Set("fixture-hop", "1")
+				target.RawQuery = query.Encode()
+				http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+				return
+			}
 			puts++
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
