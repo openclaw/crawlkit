@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stream verified preservation chunk ranges without allocating an entire chunk in the uploader.
+
 - Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
 
 - Run TruffleHog 3.100.1 with its matching action version while retaining the existing secret-scan ranges and verification flags.

@@ -236,12 +236,12 @@ offset order, and verify the original complete-file checksum before declaring
 the original file recoverable. Range upload does not provide a snapshot of a
 file that is still changing.
 
-Upload reads sources twice and holds at most one chunk plus bounded copy buffers
-at a time. Sources must already be closed, coherent backups: use the native
-SQLite backup owner first, not an actively written database/WAL pair. Source
-size, each chunk, and the complete-file hash are checked before manifest
-publication. Failed uploads can leave private unreferenced chunks; they never
-publish a successful receipt or change the current archive.
+Upload reads the source to plan its manifest, checks each range against the
+plan, then streams the ranges that need transfer. It uses bounded copy buffers.
+Sources must already be closed, coherent backups. Use the native SQLite backup
+owner first. Source size, chunk hashes, and the complete-file hash are checked
+before manifest publication. Failed uploads can leave private unreferenced
+chunks. A successful receipt identifies the verified manifest.
 
 Download creates a new destination (0700 directories and 0600 files on Unix)
 and never overwrites an existing directory. On Windows, use a parent directory
