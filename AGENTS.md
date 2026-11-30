@@ -103,3 +103,7 @@ Use native subagent review directly, not a scripted review CLI, `codex exec`,
 secret-scanning and release-verification guards. Historical validation receipts
 record the tools used at the time; they do not prescribe the current workflow.
 See [Contributing](CONTRIBUTING.md#independent-review) for the handoff checklist.
+
+## Shared Maintainer Skills
+
+Before Crabbox work, read [shared skill installation](.agents/skills/AGENTS.md).
