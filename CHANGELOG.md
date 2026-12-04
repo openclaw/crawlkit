@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh SQLite, terminal UI, encryption, and supporting Go dependencies, plus deadcode, govulncheck, and CodeQL; retain Go 1.27.4, the Go 1.27.0 minimum, and SQLite's required libc 1.80.1 runtime. Thanks @dependabot.
+
 - Stream verified preservation chunk ranges without allocating an entire chunk in the uploader.
 
 - Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
