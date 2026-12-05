@@ -2,15 +2,19 @@
 
 ## Unreleased
 
-- Refresh SQLite, terminal UI, encryption, and supporting Go dependencies, plus deadcode, govulncheck, and CodeQL; retain Go 1.27.4, the Go 1.27.0 minimum, and SQLite's required libc 1.80.1 runtime. Thanks @dependabot.
+## 0.19.1 - 2026-12-05
+
+**Highlights:** Reduce memory use for verified preservation uploads and refresh SQLite, Go dependencies, and security tooling.
 
 - Stream verified preservation chunk ranges without allocating an entire chunk in the uploader.
 
-- Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
+- Refresh SQLite, terminal UI, encryption, and supporting Go dependencies, plus deadcode, govulncheck, and CodeQL; retain Go 1.27.4, the Go 1.27.0 minimum, and SQLite's required libc 1.80.1 runtime. Thanks @dependabot.
+
+- Update SQLite to 1.63.0 while retaining its required libc 1.80.1 dependency.
 
 - Run TruffleHog 3.100.1 with its matching action version while retaining the existing secret-scan ranges and verification flags.
 
-- Update SQLite to 1.63.0 while retaining its required libc 1.80.1 dependency.
+- Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
 
 ## 0.19.0 - 2026-11-26
 
