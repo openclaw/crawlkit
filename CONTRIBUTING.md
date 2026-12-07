@@ -32,6 +32,11 @@ result with the handoff. Do not invoke a scripted review CLI, `codex exec`,
 existing tests, CI, secret scanning or release verification, and it does not
 authorize provider access, runtime changes or publication beyond the task scope.
 
+## Pull requests
+
+Keep **Allow edits from maintainers** enabled so maintainers can help update
+the PR branch when needed.
+
 ## Compatibility
 
 This module starts at `v0`, so APIs may still change. Prefer additive changes
