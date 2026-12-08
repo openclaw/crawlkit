@@ -42,6 +42,7 @@ sidecars. Nonpositive limits leave file size unbounded.
 
 - `snapshot` exports and imports manifest-based JSONL/Gzip table packs, fingerprints files, plans exact or monotonic incremental imports, and synchronizes managed sidecar trees.
 - `backup` writes age-encrypted JSONL/Gzip shards and manifests, manages recipients and identities, lists Git-backed history, and verifies historical restores.
+- Backup encryption stays classic format 1 by default. The explicit `CryptoProfileHybrid` capability writes format 2 with age's ML-KEM-768/X25519 profile, a matching local recovery identity, and a separate initial archive root. See [Backup encryption profiles](backup-profiles.md) for the reader, recovery, and publication contract.
 - `mirror` clones, initializes, pulls, commits, and pushes Git-backed archives. It also provides non-mutating fetches, immutable snapshot tags, Git-object reads, and history inspection.
 
 `mirror.Options.RepoPath` preserves surrounding whitespace in filesystem paths.

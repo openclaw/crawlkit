@@ -149,7 +149,7 @@ func writeFiles(ctx context.Context, cfg Config, old Manifest, files []File, reu
 			index = append(index, fileIndexRecord{Path: logical, SHA256: hashValue, Size: size})
 			continue
 		}
-		tmpPath, hashValue, size, encryptedSize, err := encryptFileTemp(ctx, file, sourceInfo, cfg.Repo, cfg.Recipients)
+		tmpPath, hashValue, size, encryptedSize, err := encryptFileTempProfile(ctx, file, sourceInfo, cfg.Repo, cfg.Recipients, cfg.CryptoProfile)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -225,6 +225,9 @@ func reusableFileEntry(ctx context.Context, cfg Config, oldByHash map[string]ind
 }
 
 func loadLocalFileIndex(cfg Config, manifest Manifest) ([]fileIndexRecord, error) {
+	if err := ValidateManifestProfile(cfg.CryptoProfile, manifest); err != nil {
+		return nil, err
+	}
 	if len(manifest.Files) == 0 {
 		return nil, nil
 	}
@@ -232,7 +235,7 @@ func loadLocalFileIndex(cfg Config, manifest Manifest) ([]fileIndexRecord, error
 	if err != nil {
 		return nil, err
 	}
-	identity, err := parseIdentity(identityData)
+	identity, _, err := parseProfileIdentity(identityData, cfg.CryptoProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +275,7 @@ func RestoreFiles(ctx context.Context, cfg Config, manifest Manifest, targetRoot
 // RestoreFilesUnder requires every file to be under requiredPrefix, if nonempty.
 // Shard paths and prefix membership are validated before any payload is restored.
 func RestoreFilesUnder(ctx context.Context, cfg Config, manifest Manifest, targetRoot, requiredPrefix string) (int, error) {
-	return restoreFilesWith(ctx, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
+	return restoreFilesProfile(ctx, cfg.CryptoProfile, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
 		shard, err := ResolveShardPath(cfg.Repo, rel)
 		if err != nil {
 			return nil, err
@@ -282,14 +285,18 @@ func RestoreFilesUnder(ctx context.Context, cfg Config, manifest Manifest, targe
 }
 
 func restoreFilesWith(ctx context.Context, identityPath string, manifest Manifest, targetRoot, requiredPrefix string, load encryptedFileLoader) (int, error) {
-	if manifest.Format != FormatVersion {
-		return 0, fmt.Errorf("unsupported backup format %d", manifest.Format)
+	return restoreFilesProfile(ctx, CryptoProfileClassic, identityPath, manifest, targetRoot, requiredPrefix, load)
+}
+
+func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPath string, manifest Manifest, targetRoot, requiredPrefix string, load encryptedFileLoader) (int, error) {
+	if err := ValidateManifestProfile(profile, manifest); err != nil {
+		return 0, err
 	}
 	identityData, err := os.ReadFile(expandHome(identityPath)) // #nosec G304 -- path is configured by the caller.
 	if err != nil {
 		return 0, err
 	}
-	identity, err := parseIdentity(identityData)
+	identity, _, err := parseProfileIdentity(identityData, profile)
 	if err != nil {
 		return 0, err
 	}
@@ -335,7 +342,7 @@ func restoreFilesWith(ctx context.Context, identityPath string, manifest Manifes
 		if err != nil {
 			return 0, err
 		}
-		err = restoreFile(ctx, identity, ciphertext, targetRoot, record.Path, record)
+		err = restoreFile(ctx, identity, ciphertextForIdentity(identity, ciphertext, entry.Bytes), targetRoot, record.Path, record)
 		closeErr := ciphertext.Close()
 		if err != nil {
 			return 0, err
@@ -347,7 +354,7 @@ func restoreFilesWith(ctx context.Context, identityPath string, manifest Manifes
 	return len(manifest.Files), nil
 }
 
-func readFileIndex(identity *age.X25519Identity, manifest Manifest, load encryptedFileLoader) ([]fileIndexRecord, error) {
+func readFileIndex(identity age.Identity, manifest Manifest, load encryptedFileLoader) ([]fileIndexRecord, error) {
 	if len(manifest.Files) == 0 {
 		return []fileIndexRecord{}, nil
 	}
@@ -368,7 +375,7 @@ func readFileIndex(identity *age.X25519Identity, manifest Manifest, load encrypt
 	if err != nil {
 		return nil, err
 	}
-	plaintext, decryptErr := decryptFilePayload(identity, ciphertext)
+	plaintext, decryptErr := decryptFilePayload(identity, ciphertextForIdentity(identity, ciphertext, indexEntry.Bytes))
 	closeErr := ciphertext.Close()
 	if decryptErr != nil {
 		return nil, decryptErr
@@ -383,7 +390,7 @@ func readFileIndex(identity *age.X25519Identity, manifest Manifest, load encrypt
 	if err := DecodeJSONL(plaintext, &records); err != nil {
 		return nil, fmt.Errorf("decode backup file index: %w", err)
 	}
-	if len(records) != len(manifest.Files) {
+	if (strictHybridIdentity(identity) && len(records) != indexEntry.Rows) || len(records) != len(manifest.Files) {
 		return nil, fmt.Errorf("backup file index count mismatch")
 	}
 	seen := make(map[string]struct{}, len(records))
@@ -409,7 +416,7 @@ func readFileIndex(identity *age.X25519Identity, manifest Manifest, load encrypt
 	return records, nil
 }
 
-func decryptFilePayload(identity *age.X25519Identity, ciphertext io.Reader) ([]byte, error) {
+func decryptFilePayload(identity age.Identity, ciphertext io.Reader) ([]byte, error) {
 	decrypted, err := age.Decrypt(ciphertext, identity)
 	if err != nil {
 		return nil, err
@@ -419,23 +426,32 @@ func decryptFilePayload(identity *age.X25519Identity, ciphertext io.Reader) ([]b
 		return nil, err
 	}
 	defer gz.Close()
-	return io.ReadAll(gz)
+	plaintext, err := io.ReadAll(gz)
+	if err != nil {
+		return nil, err
+	}
+	if strictHybridIdentity(identity) {
+		if _, err := io.Copy(io.Discard, decrypted); err != nil {
+			return nil, err
+		}
+	}
+	return plaintext, nil
 }
 
-func restoreFile(ctx context.Context, identity *age.X25519Identity, ciphertext io.Reader, targetRoot, logical string, record fileIndexRecord) error {
+func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, targetRoot, logical string, record fileIndexRecord) error {
+	decrypted, err := age.Decrypt(ciphertext, identity)
+	if err != nil {
+		return err
+	}
+	gz, err := gzip.NewReader(decrypted)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
 	target, err := safeRestoreTarget(targetRoot, logical)
 	if err != nil {
 		return err
 	}
-	decrypted, err := age.Decrypt(ciphertext, identity)
-	if err != nil {
-		return err
-	}
-	gz, err := gzip.NewReader(decrypted)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-")
 	if err != nil {
 		return err
@@ -464,6 +480,12 @@ func restoreFile(ctx context.Context, identity *age.X25519Identity, ciphertext i
 		_ = tmp.Close()
 		return err
 	}
+	if strictHybridIdentity(identity) {
+		if _, err := copyContext(ctx, io.Discard, decrypted); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
 	if size != record.Size || hex.EncodeToString(hasher.Sum(nil)) != record.SHA256 {
 		_ = tmp.Close()
 		return fmt.Errorf("backup file verification failed for %s", logical)
@@ -484,7 +506,11 @@ func restoreFile(ctx context.Context, identity *age.X25519Identity, ciphertext i
 }
 
 func encryptFileTemp(ctx context.Context, source File, expected os.FileInfo, repo string, recipientStrings []string) (string, string, int64, int64, error) {
-	recipients, err := parseRecipients(recipientStrings)
+	return encryptFileTempProfile(ctx, source, expected, repo, recipientStrings, CryptoProfileClassic)
+}
+
+func encryptFileTempProfile(ctx context.Context, source File, expected os.FileInfo, repo string, recipientStrings []string, profile CryptoProfile) (string, string, int64, int64, error) {
+	recipients, err := parseProfileRecipients(recipientStrings, profile)
 	if err != nil {
 		return "", "", 0, 0, err
 	}
@@ -692,4 +718,37 @@ func copyContext(ctx context.Context, dst io.Writer, src io.Reader) (int64, erro
 
 func readEncryptedFileBytes(data []byte) io.ReadCloser {
 	return io.NopCloser(bytes.NewReader(data))
+}
+
+// ciphertextSizeReader makes a declared encrypted size part of the streaming
+// EOF check. It does not buffer payloads or publish a partial restored file.
+type ciphertextSizeReader struct {
+	source    io.Reader
+	remaining int64
+}
+
+func (r *ciphertextSizeReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if r.remaining < 0 {
+		return 0, fmt.Errorf("invalid encrypted file size")
+	}
+	if r.remaining == 0 {
+		var extra [1]byte
+		n, err := r.source.Read(extra[:])
+		if n != 0 {
+			return 0, fmt.Errorf("encrypted file exceeds declared size")
+		}
+		return 0, err
+	}
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining]
+	}
+	n, err := r.source.Read(p)
+	r.remaining -= int64(n)
+	if err == io.EOF && r.remaining != 0 {
+		return n, io.ErrUnexpectedEOF
+	}
+	return n, err
 }
