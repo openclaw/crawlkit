@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -29,19 +30,21 @@ const (
 )
 
 type Config struct {
-	Repo       string
-	Identity   string
-	Recipients []string
+	CryptoProfile CryptoProfile `json:"crypto_profile,omitempty"`
+	Repo          string
+	Identity      string
+	Recipients    []string
 }
 
 type Manifest struct {
-	Format     int            `json:"format"`
-	Encrypted  bool           `json:"encrypted"`
-	Exported   time.Time      `json:"exported"`
-	Recipients []string       `json:"recipients,omitempty"`
-	Counts     map[string]int `json:"counts"`
-	Shards     []ShardEntry   `json:"shards"`
-	Files      []FileEntry    `json:"files,omitempty"`
+	CryptoProfile CryptoProfile  `json:"crypto_profile,omitempty"`
+	Format        int            `json:"format"`
+	Encrypted     bool           `json:"encrypted"`
+	Exported      time.Time      `json:"exported"`
+	Recipients    []string       `json:"recipients,omitempty"`
+	Counts        map[string]int `json:"counts"`
+	Shards        []ShardEntry   `json:"shards"`
+	Files         []FileEntry    `json:"files,omitempty"`
 }
 
 type Shard struct {
@@ -80,6 +83,16 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	if err := ctx.Err(); err != nil {
 		return Manifest{}, err
 	}
+	if err := ValidateWriteProfile(cfg); err != nil {
+		return Manifest{}, err
+	}
+	if err := validatePriorProfile(cfg.CryptoProfile, old); err != nil {
+		return Manifest{}, err
+	}
+	if err := validateArchiveRoot(cfg); err != nil {
+		return Manifest{}, err
+	}
+	format, _ := FormatForProfile(cfg.CryptoProfile)
 	for _, shard := range shards {
 		cleanPath, err := cleanShardPath(shard.Path)
 		if err != nil {
@@ -97,8 +110,16 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		return Manifest{}, fmt.Errorf("lock backup writer: %w", err)
 	}
 	defer lock.Close()
+	if err := validateArchiveRoot(cfg); err != nil {
+		return Manifest{}, err
+	}
 	current, err := ReadManifest(cfg.Repo)
 	currentExists := err == nil
+	if currentExists {
+		if profileErr := validateCurrentProfile(cfg.CryptoProfile, current); profileErr != nil {
+			return Manifest{}, profileErr
+		}
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Manifest{}, err
 	}
@@ -126,11 +147,12 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	recipients := normalizedStrings(cfg.Recipients)
 	reuseEncrypted := sameStrings(old.Recipients, recipients)
 	manifest := Manifest{
-		Format:     FormatVersion,
-		Encrypted:  true,
-		Exported:   time.Now().UTC(),
-		Recipients: recipients,
-		Counts:     map[string]int{},
+		Format:        format,
+		CryptoProfile: cfg.CryptoProfile,
+		Encrypted:     true,
+		Exported:      time.Now().UTC(),
+		Recipients:    recipients,
+		Counts:        map[string]int{},
 	}
 	for _, shard := range shards {
 		if err := ctx.Err(); err != nil {
@@ -176,7 +198,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		manifest.Shards = append(manifest.Shards, entry)
 	}
 	sort.Slice(manifest.Shards, func(i, j int) bool { return manifest.Shards[i].Path < manifest.Shards[j].Path })
-	if currentExists && EquivalentManifest(current, manifest) {
+	if currentExists && equivalentPublishedManifest(current, manifest) {
 		return current, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -193,14 +215,14 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 }
 
 func ReadSnapshot(cfg Config, manifest Manifest) ([]DecodedShard, error) {
-	return readSnapshotWith(manifest, func(shard ShardEntry) ([]byte, error) {
+	return readSnapshotProfile(cfg.CryptoProfile, manifest, func(shard ShardEntry) ([]byte, error) {
 		return DecryptShardFile(cfg, shard)
 	})
 }
 
-func readSnapshotWith(manifest Manifest, load func(ShardEntry) ([]byte, error)) ([]DecodedShard, error) {
-	if manifest.Format != FormatVersion {
-		return nil, fmt.Errorf("unsupported backup format %d", manifest.Format)
+func readSnapshotProfile(profile CryptoProfile, manifest Manifest, load func(ShardEntry) ([]byte, error)) ([]DecodedShard, error) {
+	if err := ValidateManifestProfile(profile, manifest); err != nil {
+		return nil, err
 	}
 	var out []DecodedShard
 	for _, shard := range manifest.Shards {
@@ -214,17 +236,38 @@ func readSnapshotWith(manifest Manifest, load func(ShardEntry) ([]byte, error)) 
 		if got := SHA256Hex(plaintext); got != shard.SHA256 {
 			return nil, fmt.Errorf("backup shard hash mismatch for %s", shard.Path)
 		}
+		rows := 0
+		for _, line := range bytes.Split(plaintext, []byte{'\n'}) {
+			if len(bytes.TrimSpace(line)) != 0 {
+				rows++
+			}
+		}
+		if profile == CryptoProfileHybrid && rows != shard.Rows {
+			return nil, fmt.Errorf("backup shard row count mismatch for %s", shard.Path)
+		}
 		out = append(out, DecodedShard{Entry: shard, Plaintext: plaintext})
 	}
 	return out, nil
 }
 
 func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool) (ShardEntry, error) {
+	if err := ValidateWriteProfile(cfg); err != nil {
+		return ShardEntry{}, err
+	}
+	if err := validateArchiveRoot(cfg); err != nil {
+		return ShardEntry{}, err
+	}
 	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted)
 }
 
 func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool) (ShardEntry, error) {
 	if err := ctx.Err(); err != nil {
+		return ShardEntry{}, err
+	}
+	if err := ValidateWriteProfile(cfg); err != nil {
+		return ShardEntry{}, err
+	}
+	if err := validatePriorProfile(cfg.CryptoProfile, old); err != nil {
 		return ShardEntry{}, err
 	}
 	hash := SHA256Hex(plaintext)
@@ -256,7 +299,7 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	if err := ctx.Err(); err != nil {
 		return ShardEntry{}, err
 	}
-	encrypted, _, err := encryptShardContext(ctx, plaintext, cfg.Recipients)
+	encrypted, _, err := encryptShardProfile(ctx, plaintext, cfg.Recipients, cfg.CryptoProfile)
 	if err != nil {
 		return ShardEntry{}, err
 	}
@@ -337,7 +380,10 @@ func DecryptShardFile(cfg Config, shard ShardEntry) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return DecryptShard(ciphertext, cfg.Identity)
+	if cfg.CryptoProfile == CryptoProfileHybrid && int64(len(ciphertext)) != shard.Bytes {
+		return nil, fmt.Errorf("backup shard size mismatch for %s", shard.Path)
+	}
+	return decryptShardProfile(ciphertext, cfg.Identity, cfg.CryptoProfile)
 }
 
 func ResolveShardPath(repo, rel string) (string, error) {
@@ -417,16 +463,47 @@ func ReadManifest(repo string) (Manifest, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Manifest{}, err
 	}
+	if manifest.Format != FormatVersion || manifest.CryptoProfile != CryptoProfileClassic {
+		if err := validateManifestJSON(data); err != nil {
+			return Manifest{}, err
+		}
+	}
 	return manifest, nil
 }
 
 func WriteManifest(repo string, manifest Manifest) error {
+	// This legacy helper has no selected profile or recovery identity. Hybrid
+	// publication belongs to WriteSnapshotWithFiles and its locked preflight.
+	if manifest.CryptoProfile != CryptoProfileClassic || manifest.Format == HybridFormatVersion {
+		return fmt.Errorf("hybrid manifest publication requires WriteSnapshot")
+	}
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		return err
+	}
+	lock, err := filelock.Acquire(filepath.Join(repo, ".crawlkit-backup.lock"))
+	if err != nil {
+		return fmt.Errorf("lock backup writer: %w", err)
+	}
+	defer lock.Close()
+	current, err := ReadManifest(repo)
+	if err == nil {
+		if current.CryptoProfile != CryptoProfileClassic || current.Format == HybridFormatVersion {
+			return fmt.Errorf("backup format or crypto profile mismatch")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return writeManifest(context.Background(), repo, manifest)
 }
 
 func writeManifest(ctx context.Context, repo string, manifest Manifest) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if manifest.CryptoProfile != CryptoProfileClassic || manifest.Format == HybridFormatVersion {
+		if err := ValidateManifestProfile(manifest.CryptoProfile, manifest); err != nil {
+			return err
+		}
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -520,7 +597,7 @@ func (m Manifest) Entry(path string) (ShardEntry, bool) {
 // EquivalentManifest compares contents and counter keys, ignoring export times
 // and encrypted object sizes.
 func EquivalentManifest(a, b Manifest) bool {
-	if a.Format != b.Format || a.Encrypted != b.Encrypted || !sameStrings(a.Recipients, b.Recipients) || !maps.Equal(a.Counts, b.Counts) || len(a.Shards) != len(b.Shards) || len(a.Files) != len(b.Files) {
+	if a.Format != b.Format || a.CryptoProfile != b.CryptoProfile || a.Encrypted != b.Encrypted || !sameStrings(a.Recipients, b.Recipients) || !maps.Equal(a.Counts, b.Counts) || len(a.Shards) != len(b.Shards) || len(a.Files) != len(b.Files) {
 		return false
 	}
 	for i := range a.Shards {
@@ -534,6 +611,28 @@ func EquivalentManifest(a, b Manifest) bool {
 		left, right := a.Files[i], b.Files[i]
 		left.Bytes, right.Bytes = 0, 0
 		if left != right {
+			return false
+		}
+	}
+	return true
+}
+
+// The classic public comparison intentionally ignores ciphertext sizes. The
+// hybrid reader requires them, so publication must retain any repaired sizes.
+func equivalentPublishedManifest(a, b Manifest) bool {
+	if !EquivalentManifest(a, b) {
+		return false
+	}
+	if b.CryptoProfile != CryptoProfileHybrid {
+		return true
+	}
+	for i := range a.Shards {
+		if a.Shards[i].Bytes != b.Shards[i].Bytes {
+			return false
+		}
+	}
+	for i := range a.Files {
+		if a.Files[i].Bytes != b.Files[i].Bytes {
 			return false
 		}
 	}
@@ -692,4 +791,113 @@ func expandHome(p string) string {
 		}
 	}
 	return p
+}
+
+// ValidateManifestProfile checks the caller's explicit format/recipient contract.
+// The public JSON manifest is not a signed or universally authenticated object.
+func ValidateManifestProfile(profile CryptoProfile, manifest Manifest) error {
+	format, err := FormatForProfile(profile)
+	if err != nil {
+		return err
+	}
+	if profile == CryptoProfileClassic && manifest.CryptoProfile == CryptoProfileClassic {
+		if manifest.Format != FormatVersion {
+			return fmt.Errorf("unsupported backup format %d", manifest.Format)
+		}
+		return nil
+	}
+	if manifest.Format != format || manifest.CryptoProfile != profile || !manifest.Encrypted {
+		return fmt.Errorf("backup format or crypto profile mismatch")
+	}
+	if err := validateProfileRecipients(manifest.Recipients, profile); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, entry := range manifest.Shards {
+		clean, err := cleanShardPath(entry.Path)
+		digest, digestErr := hex.DecodeString(entry.SHA256)
+		if err != nil || clean != entry.Path || seen[entry.Path] || digestErr != nil || len(digest) != 32 || hex.EncodeToString(digest) != entry.SHA256 || entry.Rows < 0 || entry.Bytes <= 0 {
+			return fmt.Errorf("invalid backup shard metadata")
+		}
+		seen[entry.Path] = true
+	}
+	for _, entry := range manifest.Files {
+		clean, err := cleanShardPath(entry.Shard)
+		if err != nil || clean != entry.Shard || entry.Bytes <= 0 {
+			return fmt.Errorf("invalid backup file metadata")
+		}
+	}
+	for _, count := range manifest.Counts {
+		if count < 0 {
+			return fmt.Errorf("invalid backup count")
+		}
+	}
+	return nil
+}
+
+func validatePriorProfile(profile CryptoProfile, manifest Manifest) error {
+	// Legacy low-level writers also accept an incomplete format-0 prior manifest.
+	if profile == CryptoProfileClassic && manifest.CryptoProfile == CryptoProfileClassic && (manifest.Format == 0 || manifest.Format == FormatVersion) {
+		return nil
+	}
+	if manifest.Format == 0 && manifest.CryptoProfile == "" && !manifest.Encrypted && len(manifest.Recipients) == 0 && len(manifest.Shards) == 0 && len(manifest.Files) == 0 {
+		return nil
+	}
+	return ValidateManifestProfile(profile, manifest)
+}
+
+// Reject ambiguous duplicate JSON keys before interpreting a public manifest.
+func validateManifestJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	var value func(int, bool) error
+	value = func(depth int, foldKeys bool) error {
+		if depth > 32 {
+			return fmt.Errorf("backup manifest nesting exceeds limit")
+		}
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if delimiter, ok := token.(json.Delim); ok {
+			if delimiter != '{' && delimiter != '[' {
+				return fmt.Errorf("invalid backup manifest delimiter")
+			}
+			seen := map[string]bool{}
+			for decoder.More() {
+				childFoldKeys := true
+				if delimiter == '{' {
+					key, err := decoder.Token()
+					if err != nil {
+						return err
+					}
+					name, ok := key.(string)
+					// Struct-field aliases are case-insensitive in encoding/json.
+					// Count keys are application-owned, case-sensitive map keys.
+					if depth == 0 && strings.EqualFold(name, "counts") {
+						childFoldKeys = false
+					}
+					if foldKeys {
+						name = strings.ToLower(name)
+					}
+					if !ok || seen[name] {
+						return fmt.Errorf("duplicate backup manifest key")
+					}
+					seen[name] = true
+				}
+				if err := value(depth+1, childFoldKeys); err != nil {
+					return err
+				}
+			}
+			_, err = decoder.Token()
+			return err
+		}
+		return nil
+	}
+	if err := value(0, true); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fmt.Errorf("backup manifest trailing data")
+	}
+	return nil
 }

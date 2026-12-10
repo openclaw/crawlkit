@@ -58,6 +58,11 @@ func ReadManifestAt(ctx context.Context, opts mirror.Options, ref string) (Manif
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return Manifest{}, "", fmt.Errorf("decode backup manifest at %s: %w", mirror.ShortRef(commit), err)
 	}
+	if manifest.Format != FormatVersion || manifest.CryptoProfile != CryptoProfileClassic {
+		if err := validateManifestJSON(body); err != nil {
+			return Manifest{}, "", err
+		}
+	}
 	return manifest, commit, nil
 }
 
@@ -66,7 +71,7 @@ func ReadSnapshotAt(ctx context.Context, cfg Config, opts mirror.Options, manife
 	if err != nil {
 		return nil, "", err
 	}
-	shards, err := readSnapshotWith(manifest, func(shard ShardEntry) ([]byte, error) {
+	shards, err := readSnapshotProfile(cfg.CryptoProfile, manifest, func(shard ShardEntry) ([]byte, error) {
 		clean, err := cleanShardPath(shard.Path)
 		if err != nil {
 			return nil, err
@@ -78,7 +83,10 @@ func ReadSnapshotAt(ctx context.Context, cfg Config, opts mirror.Options, manife
 		if resolved != commit {
 			return nil, fmt.Errorf("backup ref changed while reading %s", clean)
 		}
-		return DecryptShard(ciphertext, cfg.Identity)
+		if cfg.CryptoProfile == CryptoProfileHybrid && int64(len(ciphertext)) != shard.Bytes {
+			return nil, fmt.Errorf("backup shard size mismatch for %s", shard.Path)
+		}
+		return decryptShardProfile(ciphertext, cfg.Identity, cfg.CryptoProfile)
 	})
 	if err != nil {
 		return nil, "", err
@@ -95,7 +103,7 @@ func RestoreFilesAtUnder(ctx context.Context, cfg Config, opts mirror.Options, m
 	if err != nil {
 		return 0, "", err
 	}
-	count, err := restoreFilesWith(ctx, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
+	count, err := restoreFilesProfile(ctx, cfg.CryptoProfile, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
 		clean, err := cleanShardPath(rel)
 		if err != nil {
 			return nil, err

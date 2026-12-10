@@ -77,10 +77,14 @@ func RecipientFromIdentity(path string) (string, error) {
 }
 
 func encryptShardContext(ctx context.Context, plaintext []byte, recipientStrings []string) ([]byte, string, error) {
+	return encryptShardProfile(ctx, plaintext, recipientStrings, CryptoProfileClassic)
+}
+
+func encryptShardProfile(ctx context.Context, plaintext []byte, recipientStrings []string, profile CryptoProfile) ([]byte, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
-	recipients, err := parseRecipients(recipientStrings)
+	recipients, err := parseProfileRecipients(recipientStrings, profile)
 	if err != nil {
 		return nil, "", err
 	}
@@ -115,11 +119,15 @@ func encryptShardContext(ctx context.Context, plaintext []byte, recipientStrings
 }
 
 func decryptShard(ciphertext []byte, identityPath string) ([]byte, error) {
+	return decryptShardProfile(ciphertext, identityPath, CryptoProfileClassic)
+}
+
+func decryptShardProfile(ciphertext []byte, identityPath string, profile CryptoProfile) ([]byte, error) {
 	data, err := os.ReadFile(expandHome(identityPath)) // #nosec G304 -- path is the configured local age identity file.
 	if err != nil {
 		return nil, err
 	}
-	identity, err := parseIdentity(data)
+	identity, _, err := parseProfileIdentity(data, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +144,9 @@ func decryptShard(ciphertext []byte, identityPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := drainHybridPayload(profile, r); err != nil {
+		return nil, err
+	}
 	return plaintext, nil
 }
 
@@ -149,7 +160,7 @@ func verifiedStoredPayload(ctx context.Context, cfg Config, target, hash string,
 	if err != nil {
 		return false
 	}
-	identity, err := parseIdentity(data)
+	identity, _, err := parseProfileIdentity(data, cfg.CryptoProfile)
 	if err != nil {
 		return false
 	}
@@ -178,7 +189,14 @@ func verifiedStoredPayload(ctx context.Context, cfg Config, target, hash string,
 	}
 	// Probe EOF separately to avoid size+1 overflow and check the gzip/age tail.
 	extra, err := copyContext(ctx, io.Discard, io.LimitReader(gz, 1))
-	return err == nil && extra == 0 && ctx.Err() == nil && hex.EncodeToString(hasher.Sum(nil)) == hash
+	if err != nil || extra != 0 {
+		return false
+	}
+	if cfg.CryptoProfile == CryptoProfileClassic {
+		return ctx.Err() == nil && hex.EncodeToString(hasher.Sum(nil)) == hash
+	}
+	_, err = copyContext(ctx, io.Discard, decrypted)
+	return err == nil && ctx.Err() == nil && hex.EncodeToString(hasher.Sum(nil)) == hash
 }
 
 func parseRecipients(values []string) ([]age.Recipient, error) {
