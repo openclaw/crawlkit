@@ -22,6 +22,31 @@ import (
 const profileText = "profile backup record"
 const profileMedia = "profile backup media\n"
 
+func TestProfilePublicPreflight(t *testing.T) {
+	for _, tc := range []struct {
+		profile CryptoProfile
+		format  int
+	}{{CryptoProfileClassic, FormatVersion}, {CryptoProfileHybrid, HybridFormatVersion}} {
+		got, err := FormatForProfile(tc.profile)
+		if err != nil || got != tc.format {
+			t.Fatalf("format for %q = %d, %v", tc.profile, got, err)
+		}
+	}
+	if _, err := FormatForProfile("unknown"); err == nil {
+		t.Fatal("unknown profile accepted")
+	}
+	// Classic recipient-only callers do not need a local recovery identity.
+	profileOK(t, ValidateWriteProfile(Config{}))
+	cfg := profileConfig(t, CryptoProfileHybrid)
+	profileOK(t, ValidateWriteProfile(cfg))
+	other := profileConfig(t, CryptoProfileHybrid)
+	cfg.Identity = other.Identity
+	profileFail(t, ValidateWriteProfile(cfg), "not an encryption recipient")
+	if _, err := os.Stat(cfg.Repo); !os.IsNotExist(err) {
+		t.Fatalf("preflight changed the destination: %v", err)
+	}
+}
+
 func profileOK(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -443,6 +468,61 @@ func profileGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestProfileHybridRequiresNewGitRoot(t *testing.T) {
+	t.Run("Git template branches directory", func(t *testing.T) {
+		for _, kind := range []string{"empty", "nonempty", "file", "symlink"} {
+			t.Run(kind, func(t *testing.T) {
+				cfg := profileConfig(t, CryptoProfileHybrid)
+				profileOK(t, os.MkdirAll(cfg.Repo, 0o700))
+				profileGit(t, cfg.Repo, "init", "--initial-branch=main")
+				branches := filepath.Join(cfg.Repo, ".git", "branches")
+				profileOK(t, os.RemoveAll(branches))
+				switch kind {
+				case "empty", "nonempty":
+					profileOK(t, os.Mkdir(branches, 0o700))
+					if kind == "nonempty" {
+						profileOK(t, os.WriteFile(filepath.Join(branches, "retained"), []byte("history"), 0o600))
+					}
+				case "file":
+					profileOK(t, os.WriteFile(branches, []byte("history"), 0o600))
+				case "symlink":
+					if err := os.Symlink(t.TempDir(), branches); err != nil {
+						if runtime.GOOS == "windows" {
+							t.Skipf("symlink unavailable: %v", err)
+						}
+						profileOK(t, err)
+					}
+				}
+				if kind == "empty" {
+					m := profileSnapshot(t, cfg)
+					profileRecovered(t, cfg, m, t.TempDir())
+					return
+				}
+				var before map[string][]byte
+				var linkBefore string
+				if kind == "symlink" {
+					var err error
+					linkBefore, err = os.Readlink(branches)
+					profileOK(t, err)
+				} else {
+					before = publishedFiles(t, cfg.Repo)
+				}
+				_, err := WriteSnapshot(t.Context(), cfg, profileShards(), Manifest{})
+				profileFail(t, err, "new archive root")
+				if kind == "symlink" {
+					linkAfter, err := os.Readlink(branches)
+					profileOK(t, err)
+					if linkAfter != linkBefore {
+						t.Fatal("Git metadata refusal changed the symlink")
+					}
+				} else if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
+					t.Fatal("Git metadata refusal changed the archive")
+				}
+				if _, err := os.Stat(filepath.Join(cfg.Repo, "manifest.json")); !os.IsNotExist(err) {
+					t.Fatalf("Git metadata refusal published a manifest: %v", err)
+				}
+			})
+		}
+	})
 	t.Run("new repository and failed first publication", func(t *testing.T) {
 		cfg := profileConfig(t, CryptoProfileHybrid)
 		profileOK(t, os.MkdirAll(cfg.Repo, 0o700))

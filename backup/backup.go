@@ -83,7 +83,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	if err := ctx.Err(); err != nil {
 		return Manifest{}, err
 	}
-	if err := validateWriteProfile(cfg); err != nil {
+	if err := ValidateWriteProfile(cfg); err != nil {
 		return Manifest{}, err
 	}
 	if err := validatePriorProfile(cfg.CryptoProfile, old); err != nil {
@@ -92,7 +92,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	if err := validateArchiveRoot(cfg); err != nil {
 		return Manifest{}, err
 	}
-	format, _ := profileFormat(cfg.CryptoProfile)
+	format, _ := FormatForProfile(cfg.CryptoProfile)
 	for _, shard := range shards {
 		cleanPath, err := cleanShardPath(shard.Path)
 		if err != nil {
@@ -220,10 +220,6 @@ func ReadSnapshot(cfg Config, manifest Manifest) ([]DecodedShard, error) {
 	})
 }
 
-func readSnapshotWith(manifest Manifest, load func(ShardEntry) ([]byte, error)) ([]DecodedShard, error) {
-	return readSnapshotProfile(CryptoProfileClassic, manifest, load)
-}
-
 func readSnapshotProfile(profile CryptoProfile, manifest Manifest, load func(ShardEntry) ([]byte, error)) ([]DecodedShard, error) {
 	if err := ValidateManifestProfile(profile, manifest); err != nil {
 		return nil, err
@@ -255,7 +251,7 @@ func readSnapshotProfile(profile CryptoProfile, manifest Manifest, load func(Sha
 }
 
 func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool) (ShardEntry, error) {
-	if err := validateWriteProfile(cfg); err != nil {
+	if err := ValidateWriteProfile(cfg); err != nil {
 		return ShardEntry{}, err
 	}
 	if err := validateArchiveRoot(cfg); err != nil {
@@ -268,7 +264,7 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	if err := ctx.Err(); err != nil {
 		return ShardEntry{}, err
 	}
-	if err := validateWriteProfile(cfg); err != nil {
+	if err := ValidateWriteProfile(cfg); err != nil {
 		return ShardEntry{}, err
 	}
 	if err := validatePriorProfile(cfg.CryptoProfile, old); err != nil {
@@ -800,7 +796,7 @@ func expandHome(p string) string {
 // ValidateManifestProfile checks the caller's explicit format/recipient contract.
 // The public JSON manifest is not a signed or universally authenticated object.
 func ValidateManifestProfile(profile CryptoProfile, manifest Manifest) error {
-	format, err := profileFormat(profile)
+	format, err := FormatForProfile(profile)
 	if err != nil {
 		return err
 	}

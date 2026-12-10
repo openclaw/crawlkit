@@ -21,7 +21,8 @@ const (
 	HybridFormatVersion = 2
 )
 
-func profileFormat(profile CryptoProfile) (int, error) {
+// FormatForProfile returns the stored format for an explicit profile.
+func FormatForProfile(profile CryptoProfile) (int, error) {
 	switch profile {
 	case CryptoProfileClassic:
 		return FormatVersion, nil
@@ -32,7 +33,7 @@ func profileFormat(profile CryptoProfile) (int, error) {
 }
 
 func profileStanza(profile CryptoProfile) (string, error) {
-	if _, err := profileFormat(profile); err != nil {
+	if _, err := FormatForProfile(profile); err != nil {
 		return "", err
 	}
 	if profile == CryptoProfileHybrid {
@@ -42,7 +43,7 @@ func profileStanza(profile CryptoProfile) (string, error) {
 }
 
 func parseProfileRecipients(values []string, profile CryptoProfile) ([]age.Recipient, error) {
-	if _, err := profileFormat(profile); err != nil {
+	if _, err := FormatForProfile(profile); err != nil {
 		return nil, err
 	}
 	if profile == CryptoProfileClassic {
@@ -92,7 +93,7 @@ func RecipientFromIdentityProfile(path string, profile CryptoProfile) (string, e
 	if profile == CryptoProfileClassic {
 		return RecipientFromIdentity(path)
 	}
-	if _, err := profileFormat(profile); err != nil {
+	if _, err := FormatForProfile(profile); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(expandHome(path))
@@ -109,7 +110,7 @@ func EnsureIdentityProfile(path string, profile CryptoProfile) (string, error) {
 		return EnsureIdentity(path)
 	}
 	path = expandHome(path)
-	if _, err := profileFormat(profile); err != nil {
+	if _, err := FormatForProfile(profile); err != nil {
 		return "", err
 	}
 	if data, err := os.ReadFile(path); err == nil {
@@ -199,8 +200,9 @@ func validateProfileRecipients(values []string, profile CryptoProfile) error {
 	return nil
 }
 
-func validateWriteProfile(cfg Config) error {
-	if _, err := profileFormat(cfg.CryptoProfile); err != nil {
+// ValidateWriteProfile checks the profile before destination mutation.
+func ValidateWriteProfile(cfg Config) error {
+	if _, err := FormatForProfile(cfg.CryptoProfile); err != nil {
 		return err
 	}
 	// Classic recipient-only writers and their historical validation remain valid.
@@ -222,12 +224,6 @@ func validateWriteProfile(cfg Config) error {
 	}
 	return fmt.Errorf("hybrid backup identity is not an encryption recipient")
 }
-
-// FormatForProfile returns the stored format for an explicit profile.
-func FormatForProfile(profile CryptoProfile) (int, error) { return profileFormat(profile) }
-
-// ValidateWriteProfile checks the profile before destination mutation.
-func ValidateWriteProfile(cfg Config) error { return validateWriteProfile(cfg) }
 
 // drainHybridPayload requires the authenticated age EOF for the new format.
 // The classic helper retains its historical decoder behavior.
@@ -347,6 +343,19 @@ func validateInitialGitDir(dir string) error {
 			}
 		case "objects", "refs":
 			// These are verified below, including every descendant.
+		case "branches":
+			// Some Git templates include this legacy directory. Only its
+			// empty, nonsymlink form belongs to an unused repository.
+			if !entry.IsDir() {
+				return fmt.Errorf("unexpected Git metadata %s", entry.Name())
+			}
+			items, err := os.ReadDir(filepath.Join(dir, "branches"))
+			if err != nil {
+				return err
+			}
+			if len(items) != 0 {
+				return fmt.Errorf("Git branches contains retained metadata")
+			}
 		default:
 			return fmt.Errorf("Git metadata is not empty: %s", entry.Name())
 		}

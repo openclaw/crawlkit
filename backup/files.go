@@ -284,10 +284,6 @@ func RestoreFilesUnder(ctx context.Context, cfg Config, manifest Manifest, targe
 	})
 }
 
-func restoreFilesWith(ctx context.Context, identityPath string, manifest Manifest, targetRoot, requiredPrefix string, load encryptedFileLoader) (int, error) {
-	return restoreFilesProfile(ctx, CryptoProfileClassic, identityPath, manifest, targetRoot, requiredPrefix, load)
-}
-
 func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPath string, manifest Manifest, targetRoot, requiredPrefix string, load encryptedFileLoader) (int, error) {
 	if err := ValidateManifestProfile(profile, manifest); err != nil {
 		return 0, err
@@ -503,10 +499,6 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 		return err
 	}
 	return syncDir(filepath.Dir(target))
-}
-
-func encryptFileTemp(ctx context.Context, source File, expected os.FileInfo, repo string, recipientStrings []string) (string, string, int64, int64, error) {
-	return encryptFileTempProfile(ctx, source, expected, repo, recipientStrings, CryptoProfileClassic)
 }
 
 func encryptFileTempProfile(ctx context.Context, source File, expected os.FileInfo, repo string, recipientStrings []string, profile CryptoProfile) (string, string, int64, int64, error) {
