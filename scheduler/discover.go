@@ -88,8 +88,13 @@ func discoverOne(ctx context.Context, binary string) App {
 	return app
 }
 
+func legacyBinaryName(binary string) string {
+	name := strings.ToLower(filepath.Base(binary))
+	return strings.TrimSuffix(name, ".exe")
+}
+
 func LegacyManifest(binary string) (control.Manifest, bool) {
-	switch binary {
+	switch legacyBinaryName(binary) {
 	case "wacrawl":
 		m := control.NewManifest("wacrawl", "WhatsApp Crawl", "wacrawl")
 		m.Description = "Local-first WhatsApp Desktop archive crawler."

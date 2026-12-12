@@ -118,7 +118,8 @@ schedule source-specific commands such as Photos' `import_apple`.
 Discovery reports malformed metadata and missing manifest IDs in the app's
 `error` field. Supported legacy binaries retain their fallback manifests.
 Legacy fallback also recognizes supported binaries selected by absolute or
-relative executable path. Discovery records an absolute executable path so saved
+relative executable path, including case-insensitive Windows `.exe` names.
+Discovery records an absolute executable path so saved
 jobs keep working when the runner starts from another directory.
 
 Jobs using `{repo}` require at least one nonblank repository; blank-only lists

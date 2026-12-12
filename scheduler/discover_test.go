@@ -150,6 +150,29 @@ func TestDiscoverLegacyBinaryPaths(t *testing.T) {
 	}
 }
 
+func TestLegacyManifestAcceptsWindowsExeNames(t *testing.T) {
+	cases := []struct {
+		binary string
+		id     string
+	}{
+		{binary: "wacrawl.exe", id: "wacrawl"},
+		{binary: "WACRAWL.EXE", id: "wacrawl"},
+		{binary: filepath.Join("Apps", "telecrawl.exe"), id: "telecrawl"},
+		{binary: "wacrawl", id: "wacrawl"},
+		{binary: "telecrawl", id: "telecrawl"},
+		{binary: "slacrawl", id: "slacrawl"},
+	}
+	for _, tc := range cases {
+		manifest, ok := LegacyManifest(tc.binary)
+		if !ok || manifest.ID != tc.id {
+			t.Fatalf("LegacyManifest(%q) = (%q, %v), want id %q", tc.binary, manifest.ID, ok, tc.id)
+		}
+	}
+	if _, ok := LegacyManifest("other"); ok {
+		t.Fatal("unrelated name matched")
+	}
+}
+
 func TestDiscoveredRelativeExecutableRunsFromAnotherDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("synthetic POSIX executable fixture")
