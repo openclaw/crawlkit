@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize legacy crawler executables with case-insensitive Windows `.exe` suffixes during discovery. Thanks @SebTardif.
+
 - Build and validate with Go 1.27.5 to resolve four reachable standard-library vulnerabilities; refresh supporting Go dependencies while retaining the Go 1.27.0 minimum and SQLite's libc version. Thanks @dependabot.
 
 ## 0.19.1 - 2026-12-05
