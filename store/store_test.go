@@ -909,3 +909,70 @@ func TestOpenReadOnlyAnonymousMemory(t *testing.T) {
 		t.Fatalf("working directory entries = %v, %v", files, err)
 	}
 }
+
+func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX logical working directory")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	original, next := filepath.Join(root, "original"), filepath.Join(root, "next")
+	for i, dir := range []string{original, next} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		st, err := Open(ctx, Options{Path: filepath.Join(dir, "db"), SchemaVersion: i + 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "current")
+	if err := os.Symlink(original, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	t.Setenv("PWD", link)
+	st, err := Open(ctx, Options{Path: "db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ro, err := OpenReadOnly(ctx, "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(next, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, opened := range []*Store{st, ro} {
+		opened.DB().SetMaxIdleConns(0)
+		got, err := opened.SchemaVersion(ctx)
+		if err != nil || got != 1 {
+			t.Fatalf("reopened database version = %d, %v; want 1", got, err)
+		}
+	}
+}
+
+func TestDatabasePathRequiresFilename(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, suffix := range []string{"", ".", ".."} {
+		path := "new.db" + string(os.PathSeparator) + suffix
+		st, err := Open(context.Background(), Options{Path: path})
+		if st != nil {
+			st.Close()
+		}
+		if err == nil {
+			t.Fatalf("Open accepted a directory path %q", path)
+		}
+		if _, err := os.Stat("new.db"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Open created an entry for directory path %q: %v", path, err)
+		}
+	}
+}

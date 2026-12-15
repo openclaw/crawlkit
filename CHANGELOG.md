@@ -185,7 +185,7 @@
 - Leave a missing config directory untouched when its TOML values cannot be encoded.
 
 - Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
-- Open relative database paths against the working directory selected at open, including later pooled and read-only connections.
+- Open relative database paths against the physical working directory selected at open, including later pooled and read-only connections. Reject directory-only spellings before creating filesystem entries.
 - Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
 
 - Preserve the selected POSIX directory when deriving config, database, cache, log and share paths from a base containing a symlink followed by `..`.
