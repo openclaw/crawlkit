@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.
 - Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
 - Open relative database paths against the physical working directory selected at open, including later pooled and read-only connections. Reject directory-only spellings before creating filesystem entries.
 - Publish complete release-cache records by rename under the selected cache directory. Preserve literal POSIX directory spelling, skip ambiguous trailing spaces or dots in Windows directory components, and leave existing readers on their previous record.

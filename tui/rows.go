@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func rowItemsForLayout(rows []Row, layout LayoutPreset) []Item {
@@ -493,16 +494,12 @@ func compactMachineID(value string) string {
 	if len(value) <= 14 {
 		return value
 	}
-	prefix := value
-	suffix := ""
-	if len(value) > 8 {
-		prefix = value[:8]
+	front, back := 8, len(value)-4
+	for front > 0 && !utf8.RuneStart(value[front]) {
+		front--
 	}
-	if len(value) > 4 {
-		suffix = value[len(value)-4:]
+	for back < len(value) && !utf8.RuneStart(value[back]) {
+		back++
 	}
-	if suffix == "" {
-		return prefix
-	}
-	return prefix + "..." + suffix
+	return value[:front] + "..." + value[back:]
 }
