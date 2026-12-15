@@ -609,7 +609,7 @@ func TestRefreshPreservesDirectoriesInPlaceOfCiphertext(t *testing.T) {
 			profileOK(t, err)
 			persisted, err := ReadManifest(cfg.Repo)
 			profileOK(t, err)
-			if !reflect.DeepEqual(next, persisted) || len(next.Shards) != 1 || next.Shards[0].Path == before.Shards[0].Path {
+			if !next.Exported.Equal(persisted.Exported) || !reflect.DeepEqual(next.Shards, persisted.Shards) || len(next.Shards) != 1 || next.Shards[0].Path == before.Shards[0].Path {
 				t.Fatal("repair did not publish a fresh record")
 			}
 			rows, err := ReadSnapshot(cfg, persisted)
