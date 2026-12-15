@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.
+
 - Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.
 
 - Report filesystem errors when checking mirror repository metadata before starting a clone or initializing a repository.

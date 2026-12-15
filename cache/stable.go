@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,7 +80,7 @@ func (e *SourceBusyError) Error() string {
 // InsufficientSpaceError reports that the temp filesystem cannot hold a copy.
 type InsufficientSpaceError struct {
 	Dir   string
-	Need  uint64 // bytes required, including headroom
+	Need  uint64 // bytes required, including headroom, capped at math.MaxUint64
 	Avail uint64
 }
 
@@ -257,6 +258,42 @@ type stableSource struct {
 	n      int64
 }
 
+func checkStableBudgets(files []*stableSource, dir string, opts StableOptions) error {
+	if opts.MaxBytes <= 0 && !opts.CheckFreeSpace {
+		return nil
+	}
+	// Each stat size fits in int64, but a set of files and its headroom may
+	// exceed even uint64. Keep the exact total until the space comparison.
+	var total big.Int
+	for _, file := range files {
+		total.Add(&total, big.NewInt(file.before.Size()))
+	}
+	if opts.MaxBytes > 0 && total.Cmp(big.NewInt(opts.MaxBytes)) > 0 {
+		return fmt.Errorf("source files are %s bytes, exceed limit %d", &total, opts.MaxBytes)
+	}
+	if !opts.CheckFreeSpace {
+		return nil
+	}
+	avail, measured, err := freeBytes(dir)
+	if err != nil {
+		return fmt.Errorf("measure free space: %w", err)
+	}
+	if !measured {
+		return nil
+	}
+	if opts.FreeSpaceHeadroom > 0 {
+		total.Add(&total, big.NewInt(opts.FreeSpaceHeadroom))
+	}
+	if !total.IsUint64() {
+		space := &InsufficientSpaceError{Dir: dir, Need: math.MaxUint64, Avail: avail}
+		return fmt.Errorf("required space is %s bytes: %w", &total, space)
+	}
+	if need := total.Uint64(); need > avail {
+		return &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
+	}
+	return nil
+}
+
 // copyStableOnce returns a SourceBusyError for changes a new attempt can recover from.
 func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int, opts StableOptions) (copies []string, err error) {
 	busy := func(path, reason string) error {
@@ -269,7 +306,6 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		return nil, err
 	}
 	var files []*stableSource
-	var total int64
 	for _, p := range srcs {
 		info, err := statStableSource(p)
 		if err != nil {
@@ -281,24 +317,10 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("source is not a regular file: %s", p)
 		}
-		total += info.Size()
 		files = append(files, &stableSource{path: p, before: info})
 	}
-	if opts.MaxBytes > 0 && total > opts.MaxBytes {
-		return nil, fmt.Errorf("source files are %d bytes, exceed limit %d", total, opts.MaxBytes)
-	}
-	if opts.CheckFreeSpace {
-		avail, measured, err := freeBytes(dir)
-		if err != nil {
-			return nil, fmt.Errorf("measure free space: %w", err)
-		}
-		need := uint64(total)
-		if opts.FreeSpaceHeadroom > 0 {
-			need += uint64(opts.FreeSpaceHeadroom)
-		}
-		if measured && avail < need {
-			return nil, &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
-		}
+	if err := checkStableBudgets(files, dir, opts); err != nil {
+		return nil, err
 	}
 	if opts.afterStat != nil {
 		opts.afterStat(attempt)
