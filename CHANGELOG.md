@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Treat the requested root as a literal path when listing files in a historical mirror.
+
 - Preserve archive bytes and commit IDs when Git writes trace output or warnings during a successful mirror read.
 
 - Recognize legacy crawler executables with case-insensitive Windows `.exe` suffixes during discovery. Thanks @SebTardif.

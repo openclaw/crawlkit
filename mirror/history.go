@@ -214,7 +214,7 @@ func ListTreeFiles(ctx context.Context, opts Options, ref, root string) ([]TreeF
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"ls-tree", "-r", "-l", "-z", commit}
+	args := []string{"--literal-pathspecs", "ls-tree", "-r", "-l", "-z", commit}
 	if root != "" {
 		clean, err := cleanTreePath(root)
 		if err != nil {

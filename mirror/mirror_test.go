@@ -1297,3 +1297,22 @@ func TestReadFileAtWithGitTracing(t *testing.T) {
 		t.Fatalf("read at HEAD = %q, %q, %v", body, gotCommit, err)
 	}
 }
+
+func TestListTreeFilesUsesLiteralRoot(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{RepoPath: t.TempDir()}
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	// Git would interpret the missing root as a pathspec for neighbor.
+	if err := os.WriteFile(filepath.Join(opts.RepoPath, "neighbor"), []byte("only file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, opts, "record neighbor"); err != nil {
+		t.Fatal(err)
+	}
+	files, err := ListTreeFiles(ctx, opts, "HEAD", ":(top)neighbor")
+	if err != nil || len(files) != 0 {
+		t.Fatalf("literal root selected %v, %v", files, err)
+	}
+}
