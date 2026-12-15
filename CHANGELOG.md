@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize wrapped and joined pointer forms of output usage errors.
+
 - Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
 
 - Report how many files an interrupted local or historical backup restore already replaced.
