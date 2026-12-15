@@ -341,44 +341,62 @@ func ensureDBFile(path string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create sqlite dir: %w", err)
 	}
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat sqlite db: %w", err)
-	}
-	return createDBTarget(path)
+	return createDBTarget(path, publishDBFile)
 }
 
 // A final symlink can name a database that has yet to be created. Follow
 // that link without opening an existing database descriptor: closing an
 // unrelated descriptor for that inode can release POSIX SQLite locks.
-func createDBTarget(path string) error {
+func createDBTarget(path string, publish func(string, string) error) error {
 	for depth := 0; depth <= 40; depth++ {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			return file.Close()
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("create sqlite db: %w", err)
-		}
 		if _, err := os.Stat(path); err == nil {
-			// Another opener created the file. Leave its descriptor alone.
 			return nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("stat sqlite target: %w", err)
 		}
-		target, err := os.Readlink(path)
-		if err != nil {
-			return fmt.Errorf("resolve sqlite target: %w", err)
-		}
-		if filepath.IsAbs(target) {
-			path = target
-		} else {
-			dir, _ := filepath.Split(path)
-			path = dir + target
+		info, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if err := prepareDBFile(path, publish); !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			// Another creator won the race. Recheck the winning entry.
+		case err != nil:
+			return err
+		case info.Mode()&os.ModeSymlink == 0:
+			return nil
+		default:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return fmt.Errorf("resolve sqlite target: %w", err)
+			}
+			if filepath.IsAbs(target) {
+				path = target
+			} else {
+				dir, _ := filepath.Split(path)
+				path = dir + target
+			}
 		}
 	}
-	return errors.New("too many symbolic links resolving sqlite file")
+	return errors.New("too many pathname changes resolving sqlite file")
+}
+
+func prepareDBFile(path string, publish func(string, string) error) (err error) {
+	dir, _ := filepath.Split(path)
+	file, err := os.CreateTemp(dir, ".crawlkit-db-*")
+	if err != nil {
+		return fmt.Errorf("prepare sqlite db: %w", err)
+	}
+	temp := file.Name()
+	defer func() {
+		if cleanup := os.Remove(temp); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove prepared sqlite file: %w", cleanup))
+		}
+	}()
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return publish(temp, path)
 }
 
 func tightenDBFilePerms(path string) error {

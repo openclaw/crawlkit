@@ -936,35 +936,50 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 		}
 		return
 	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "locked.db")
-	db, err := sql.Open("sqlite", dsn(path, "_pragma=journal_mode(DELETE)"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "create table retained(v); begin exclusive"); err != nil {
-		t.Fatal(err)
-	}
-	defer conn.ExecContext(ctx, "rollback")
-	// Simulate a competing creator reaching the exclusive-create step after
-	// the database was created and locked by this process.
-	if err := createDBTarget(path); err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestDBCreationCollisionPreservesTransactionLock$")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CRAWLKIT_TEST_SQLITE_LOCK_READER=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("reader lock check: %v\n%s", err, out)
+	for _, creatorWins := range []bool{false, true} {
+		t.Run(map[bool]string{false: "existing", true: "new"}[creatorWins], func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "locked.db")
+			lock := func() {
+				t.Helper()
+				db, err := sql.Open("sqlite", dsn(path, "_pragma=journal_mode(DELETE)"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { db.Close() })
+				conn, err := db.Conn(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { conn.Close() })
+				if _, err := conn.ExecContext(ctx, "create table retained(v); begin exclusive"); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { conn.ExecContext(ctx, "rollback") })
+			}
+			err := createDBTarget(path, func(temp, dest string) error {
+				if !creatorWins {
+					lock()
+				}
+				err := publishDBFile(temp, dest)
+				if err == nil {
+					lock()
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(ctx, exe, "-test.run=^TestDBCreationCollisionPreservesTransactionLock$")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "CRAWLKIT_TEST_SQLITE_LOCK_READER=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("reader lock check: %v\n%s", err, out)
+			}
+		})
 	}
 }
