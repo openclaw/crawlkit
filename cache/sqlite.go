@@ -63,6 +63,10 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot dir: %w", err)
 	}
+	destination, err = captureDirectory(destination)
+	if err != nil {
+		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
+	}
 	stage, err := os.MkdirTemp(destination, ".sqlite-snapshot-")
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot staging dir: %w", err)
