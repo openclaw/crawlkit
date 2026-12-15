@@ -26,7 +26,7 @@ func checkSQLiteBundleNames(source, destination, name string) error {
 }
 
 // A missing input sidecar can name a future destination through a dangling
-// link. Probe its final spelling in the populated staging directory so both
+// link. Probe each spelling in the populated staging directory so both
 // native filename aliases and optional output sidecars are accounted for.
 func checkSQLiteAbsentSidecars(source, target, staged string, inputs map[string]os.FileInfo) error {
 	targetDir, _ := filepath.Split(target)
@@ -35,47 +35,41 @@ func checkSQLiteAbsentSidecars(source, target, staged string, inputs map[string]
 		if inputs[suffix] != nil {
 			continue
 		}
-		missing, err := missingSQLiteEntry(source + suffix)
-		if err != nil {
+		if err := checkDanglingSQLiteSidecar(source+suffix, stageDir, targetDir); err != nil {
 			return err
-		}
-		if missing == "" {
-			continue
-		}
-		parent, leaf := filepath.Split(missing)
-		candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf))
-		if err != nil || !candidate.Mode().IsRegular() {
-			continue // Nothing will be installed under this spelling.
-		}
-		same, err := sameSQLiteDir(parent, targetDir)
-		if os.IsNotExist(err) {
-			continue // Publication cannot create a missing parent.
-		}
-		if err != nil {
-			return err
-		}
-		if same {
-			return fmt.Errorf("sqlite snapshot destination would create source sidecar %q through %q", source+suffix, missing)
 		}
 	}
 	return nil
 }
 
-func missingSQLiteEntry(path string) (string, error) {
+func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir string) error {
+	path := sidecar
 	for links := 0; links <= 255; links++ {
+		// Promotion can replace an intermediate dangling symlink itself,
+		// even when its final target is outside the destination.
+		parent, leaf := filepath.Split(path)
+		if candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf)); err == nil && candidate.Mode().IsRegular() {
+			same, err := sameSQLiteDir(parent, targetDir)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if same {
+				return fmt.Errorf("sqlite snapshot destination would create source sidecar %q through %q", sidecar, path)
+			}
+		}
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {
-			return path, nil
+			return nil
 		}
 		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return "", err
+			return err
 		}
 		path, err = sqliteLinkTarget(path)
 		if err != nil {
-			return "", err
+			return err
 		}
 	}
-	return "", fmt.Errorf("too many sqlite snapshot source links at %q", path)
+	return fmt.Errorf("too many sqlite snapshot source links at %q", path)
 }
 
 func sqliteLinkTarget(path string) (string, error) {

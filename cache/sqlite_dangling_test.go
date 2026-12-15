@@ -56,3 +56,37 @@ func TestSnapshotSQLitePreservesDanglingInputSidecars(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotSQLiteKeepsDanglingLinksThroughPriorDestination(t *testing.T) {
+	for _, leaf := range []string{"copy.db", "copy.db-wal"} {
+		t.Run(leaf, func(t *testing.T) {
+			src, dst := t.TempDir(), t.TempDir()
+			source := filepath.Join(src, "input")
+			writeFile(t, source, "database bytes")
+			input := source + "-shm"
+			if leaf != "copy.db" {
+				writeFile(t, source+"-wal", "wal bytes")
+			}
+			old := filepath.Join(dst, leaf)
+			if err := os.Symlink("missing", old); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			if err := os.Symlink(old, input); err != nil {
+				t.Fatal(err)
+			}
+			_, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dst, Name: "copy.db"})
+			if err == nil {
+				t.Fatal("accepted a replacement that makes a dangling source sidecar readable")
+			}
+			if _, err := os.Stat(input); !os.IsNotExist(err) {
+				t.Fatalf("sidecar became readable: %v", err)
+			}
+			if got, err := os.Readlink(old); err != nil || got != "missing" {
+				t.Fatalf("old link: %q, %v", got, err)
+			}
+			if entries, err := os.ReadDir(dst); err != nil || len(entries) != 1 {
+				t.Fatalf("old destination: %v, %v", entries, err)
+			}
+		})
+	}
+}
