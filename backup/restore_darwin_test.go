@@ -286,3 +286,33 @@ func TestPruneLinkedSpellingsWithRestrictedScratch(t *testing.T) {
 		})
 	}
 }
+
+func TestPruneOrdinaryAttachmentChildFromRestrictedWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "parent")
+	work := filepath.Join(parent, "work")
+	if err := os.MkdirAll(work, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	if err := os.Chmod(parent, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chmod(parent, 0700); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := os.MkdirAll("repo/data/files", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("repo/data/old.age", []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards("repo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("repo/data/old.age"); !os.IsNotExist(err) {
+		t.Fatalf("obsolete file: %v", err)
+	}
+}
