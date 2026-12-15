@@ -721,7 +721,7 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 	// Windows can retain a directory timestamp across a case-only rename.
 	// Ask for the selected entry's current spelling before trusting any listing.
 	if runtime.GOOS == "windows" {
-		stored, err := storedLeaf(backupEntry{path, info})
+		stored, err := storedLeaf(backupEntry{path, info}, d.root)
 		// A Windows listing here contains only entries this restore created.
 		// Permit their exact names if the parent denies enumeration and its
 		// identity and timestamp still match the recorded creation.
