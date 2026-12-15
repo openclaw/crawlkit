@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"filippo.io/age"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type File struct {
@@ -49,7 +50,6 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 	if err := validateFileRoot(root); err != nil {
 		return nil, err
 	}
-	root = filepath.Clean(root)
 	if root == "" || root == "." {
 		return nil, fmt.Errorf("file root is required")
 	}
@@ -59,13 +59,23 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 			return nil, err
 		}
 	}
+	root, err := collectionRoot(root)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if root == "." {
+		return nil, fmt.Errorf("file root is required")
+	}
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
 	var files []File
-	err := filepath.WalkDir(root, func(source string, entry os.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(source string, entry os.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -108,6 +118,31 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
+}
+
+// Resolve parent components before walking. Preserve the final entry for WalkDir.
+func collectionRoot(root string) (string, error) {
+	if !pathjoin.HasPOSIXParent(root) {
+		return filepath.Clean(root), nil
+	}
+	// A trailing slash or dot requires a directory. Preserve lookup errors
+	// before stripping either, and still permit creation of a missing leaf.
+	if _, err := os.Stat(root); err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	root = strings.TrimRight(root, "/")
+	for strings.HasSuffix(root, "/.") {
+		root = strings.TrimRight(strings.TrimSuffix(root, "/."), "/")
+	}
+	dir, leaf := filepath.Split(root)
+	if leaf == ".." {
+		return pathjoin.ResolveDir(root)
+	}
+	parent, err := pathjoin.ResolveDir(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, leaf), nil
 }
 
 func writeFiles(ctx context.Context, cfg Config, old Manifest, files []File, reuseEncrypted bool, recordCreated func(string)) ([]FileEntry, []fileIndexRecord, error) {
