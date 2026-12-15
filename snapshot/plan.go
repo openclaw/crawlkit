@@ -70,7 +70,7 @@ func planIncrementalImport(previous, current Manifest, merge bool) ImportPlan {
 			plan.Tables = append(plan.Tables, TableImportPlan{
 				Table:  table,
 				Mode:   mode,
-				Files:  tableFileManifests(table),
+				Files:  planFileManifests(table),
 				Reason: reason,
 			})
 			continue
@@ -109,12 +109,23 @@ func (p ImportPlan) Impact() ImportImpact {
 	return impact
 }
 
+func planFileManifests(table TableManifest) []FileManifest {
+	if len(table.Files) > 1 && len(table.FileManifests) > 1 {
+		if ordered, err := orderedFileManifests(table); err == nil {
+			return ordered
+		}
+	}
+	// Keep legacy and partial planner inputs usable. Import validates manifests
+	// before executing any work.
+	return tableFileManifests(table)
+}
+
 func planTableIncrement(previous, current TableManifest, merge bool) TableImportPlan {
 	if !sameColumns(previous.Columns, current.Columns) {
-		return TableImportPlan{Table: current, Mode: TableImportReplace, Files: tableFileManifests(current), Reason: "columns changed"}
+		return TableImportPlan{Table: current, Mode: TableImportReplace, Files: planFileManifests(current), Reason: "columns changed"}
 	}
-	previousFiles := tableFileManifests(previous)
-	currentFiles := tableFileManifests(current)
+	previousFiles := planFileManifests(previous)
+	currentFiles := planFileManifests(current)
 	if len(previousFiles) == 0 && len(currentFiles) == 0 {
 		return TableImportPlan{Table: current, Mode: TableImportSkip, Reason: "unchanged"}
 	}

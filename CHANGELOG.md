@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
+
 - Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
 
 - Preserve the directories selected by sidecar SourceDir and RootDir when an absolute or relative path traverses a symlink before a parent component.
