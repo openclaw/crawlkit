@@ -118,6 +118,10 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 // Remove the two owned staging subdirectories from inside the stage. Opening
 // the destination for a directory listing would require additional permissions.
 func removeSQLiteStage(stage string) error {
+	// A restrictive umask can prevent creation of even the first child.
+	if err := os.Remove(stage); err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	root, err := os.OpenRoot(stage)
 	if err != nil {
 		return err
