@@ -182,7 +182,7 @@ func copyFingerprintFile(source string, root *os.Root, target string) (int64, st
 	}
 	defer in.Close()
 	tmpPath := filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".tmp-"+rand.Text())
-	tmp, err := root.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp, err := createPrivateFile(root, tmpPath)
 	if err != nil {
 		return 0, "", err
 	}
