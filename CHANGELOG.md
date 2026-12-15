@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Preserve queue context values while releasing worker claims after persistence failures or cancellation.
+- Preserve queue context values while releasing worker claims after persistence failures or cancellation. A cancellation during release shares the cleanup deadline with the remaining claims.
 
 - Retry a typed-nil worker failure as an unclassified handler error and preserve non-nil classifications in joined errors.
 

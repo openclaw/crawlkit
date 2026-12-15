@@ -311,11 +311,9 @@ func (r *Runner[P, R]) process(ctx context.Context, jobs []Job[P]) {
 		cancel()
 		if err != nil {
 			r.problem("queue_complete_failed")
-			if ctx.Err() != nil {
-				r.releaseBatch(ctx, jobs[i:])
+			if r.releaseAfterStoreError(ctx, jobs[i:]) {
 				return
 			}
-			r.releaseBatch(ctx, jobs[i:i+1])
 			continue
 		}
 		r.mu.Lock()
@@ -404,11 +402,9 @@ func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 		cancel()
 		if err != nil {
 			r.problem("queue_retry_failed")
-			if ctx.Err() != nil {
-				r.releaseBatch(ctx, jobs[i:])
+			if r.releaseAfterStoreError(ctx, jobs[i:]) {
 				return
 			}
-			r.releaseBatch(ctx, jobs[i:i+1])
 			continue
 		}
 		r.mu.Lock()
@@ -440,12 +436,29 @@ func (r *Runner[P, R]) backoff(attempt int) time.Duration {
 	return delay + jitter
 }
 
+// A persistence error releases the current claim. If the run is canceled
+// during that call, its unfinished suffix uses the same cleanup deadline.
+func (r *Runner[P, R]) releaseAfterStoreError(parent context.Context, pending []Job[P]) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), r.opts.StoreTimeout)
+	defer cancel()
+	r.releaseClaims(ctx, pending[:1])
+	if parent.Err() == nil {
+		return false
+	}
+	r.releaseClaims(ctx, pending[1:])
+	return true
+}
+
 // Cancellation gets one bounded cleanup budget for the batch. If storage is
 // unavailable, remaining claims are recovered by lease expiry rather than
 // delaying process shutdown by one timeout per job.
 func (r *Runner[P, R]) releaseBatch(parent context.Context, jobs []Job[P]) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), r.opts.StoreTimeout)
 	defer cancel()
+	r.releaseClaims(ctx, jobs)
+}
+
+func (r *Runner[P, R]) releaseClaims(ctx context.Context, jobs []Job[P]) {
 	for _, job := range jobs {
 		if ctx.Err() != nil {
 			return
