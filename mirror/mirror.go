@@ -156,14 +156,15 @@ func SyncCurrentForWrite(ctx context.Context, opts Options) error {
 	if err := EnsureRepo(ctx, opts); err != nil {
 		return err
 	}
-	branch, err := output(ctx, opts.RepoPath, opts.Git, "symbolic-ref", "--quiet", "--short", "HEAD")
+	ref, err := output(ctx, opts.RepoPath, opts.Git, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		return fmt.Errorf("resolve current git branch: %w", err)
 	}
-	opts.Branch = strings.TrimSpace(branch)
-	if opts.Branch == "" {
-		return errors.New("current git branch is empty")
+	branch, ok := strings.CutPrefix(strings.TrimRight(ref, "\r\n"), "refs/heads/")
+	if !ok || branch == "" {
+		return errors.New("HEAD does not name a local git branch")
 	}
+	opts.Branch = branch
 	return syncBranchForWrite(ctx, opts)
 }
 
