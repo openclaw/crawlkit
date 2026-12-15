@@ -44,6 +44,14 @@ type TokenDiagnostic struct {
 }
 
 func (a App) Normalize() (App, error) {
+	app, err := a.normalizeName()
+	if err != nil {
+		return App{}, err
+	}
+	return app.withDefaultBaseDir()
+}
+
+func (a App) normalizeName() (App, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if a.Name == "" {
 		return App{}, errors.New("app name is required")
@@ -51,6 +59,10 @@ func (a App) Normalize() (App, error) {
 	if a.ConfigEnv == "" {
 		a.ConfigEnv = strings.ToUpper(strings.ReplaceAll(a.Name, "-", "_")) + "_CONFIG"
 	}
+	return a, nil
+}
+
+func (a App) withDefaultBaseDir() (App, error) {
 	if a.BaseDir == "" && !a.PlatformDirs {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -107,7 +119,7 @@ func pathsUnder(base, name string) Paths {
 }
 
 func (a App) ResolveConfigPath(flagPath string) (string, error) {
-	app, err := a.Normalize()
+	app, err := a.normalizeName()
 	if err != nil {
 		return "", err
 	}
@@ -116,6 +128,10 @@ func (a App) ResolveConfigPath(flagPath string) (string, error) {
 	}
 	if envPath := strings.TrimSpace(os.Getenv(app.ConfigEnv)); envPath != "" {
 		return ExpandHome(envPath), nil
+	}
+	app, err = app.withDefaultBaseDir()
+	if err != nil {
+		return "", err
 	}
 	paths, err := app.defaultPaths()
 	if err != nil {
