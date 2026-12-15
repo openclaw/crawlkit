@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/sqlident"
@@ -31,9 +32,10 @@ create index if not exists idx_sync_cursor_state_synced_at on sync_cursor_state(
 `
 
 type ScopedStore struct {
-	db      execQuerier
-	now     func() time.Time
-	mapping ScopedMapping
+	db       execQuerier
+	now      func() time.Time
+	mapping  ScopedMapping
+	declared string
 }
 
 type ScopedMapping struct {
@@ -50,9 +52,10 @@ type ScopedRecord struct {
 }
 
 type CursorStore struct {
-	db      execQuerier
-	now     func() time.Time
-	mapping CursorMapping
+	db       execQuerier
+	now      func() time.Time
+	mapping  CursorMapping
+	declared string
 }
 
 type CursorMapping struct {
@@ -97,12 +100,14 @@ func NewScopedWithClock(db execQuerier, now func() time.Time) *ScopedStore {
 	return &ScopedStore{db: db, now: now, mapping: defaultScopedMapping()}
 }
 
+// NewScopedMapped maps explicitly declared table columns. For an INTEGER PRIMARY KEY,
+// use the declared name. An explicitly declared column named rowid is also valid.
 func NewScopedMapped(db execQuerier, mapping ScopedMapping) (*ScopedStore, error) {
 	mapping, err := normalizeScopedMapping(mapping)
 	if err != nil {
 		return nil, err
 	}
-	return &ScopedStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping}, nil
+	return &ScopedStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Scope, mapping.Cursor, mapping.UpdatedAt)}, nil
 }
 
 func (s *ScopedStore) Set(ctx context.Context, scope, cursor string) error {
@@ -110,11 +115,11 @@ func (s *ScopedStore) Set(ctx context.Context, scope, cursor string) error {
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s)
-values (?, ?, ?)
+select ?, ?, ? where 1%s
 on conflict(%s) do update set
   %s = excluded.%s,
   %s = excluded.%s
-`, quote(m.Table), quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), quote(m.Scope), quote(m.Cursor), quote(m.Cursor), quote(m.UpdatedAt), quote(m.UpdatedAt))
+`, quote(m.Table), quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), s.declared, quote(m.Scope), quote(m.Cursor), quote(m.Cursor), quote(m.UpdatedAt), quote(m.UpdatedAt))
 	_, err := s.db.ExecContext(ctx, query, scope, cursor, updatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("set scoped sync state: %w", err)
@@ -126,7 +131,7 @@ func (s *ScopedStore) Get(ctx context.Context, scope string) (ScopedRecord, bool
 	var rec ScopedRecord
 	var updatedAt string
 	m := s.mapping
-	query := fmt.Sprintf("select st.%s, st.%s, st.%s from %s as st where st.%s = ?", quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), quote(m.Table), quote(m.Scope))
+	query := fmt.Sprintf("select st.%s, st.%s, st.%s from %s as st where st.%s = ?%s", quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), quote(m.Table), quote(m.Scope), s.declared)
 	err := s.db.QueryRowContext(ctx, query, scope).Scan(&rec.Scope, &rec.Cursor, &updatedAt)
 	if err == sql.ErrNoRows {
 		return ScopedRecord{}, false, nil
@@ -161,12 +166,14 @@ func NewCursorWithClock(db execQuerier, now func() time.Time) *CursorStore {
 	return &CursorStore{db: db, now: now, mapping: defaultCursorMapping()}
 }
 
+// NewCursorMapped maps explicitly declared table columns. For an INTEGER PRIMARY KEY,
+// use the declared name. An explicitly declared column named rowid is also valid.
 func NewCursorMapped(db execQuerier, mapping CursorMapping) (*CursorStore, error) {
 	mapping, err := normalizeCursorMapping(mapping)
 	if err != nil {
 		return nil, err
 	}
-	return &CursorStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping}, nil
+	return &CursorStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Source, mapping.EntityType, mapping.EntityID, mapping.Cursor, mapping.SyncedAt)}, nil
 }
 
 func (s *CursorStore) Set(ctx context.Context, source, entityType, entityID, cursor string) error {
@@ -174,11 +181,11 @@ func (s *CursorStore) Set(ctx context.Context, source, entityType, entityID, cur
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s, %s, %s)
-values (?, ?, ?, ?, ?)
+select ?, ?, ?, ?, ? where 1%s
 on conflict(%s, %s, %s) do update set
   %s = excluded.%s,
   %s = excluded.%s
-`, quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.Cursor), quote(m.SyncedAt), quote(m.SyncedAt))
+`, quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), s.declared, quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.Cursor), quote(m.SyncedAt), quote(m.SyncedAt))
 	_, err := s.db.ExecContext(ctx, query, source, entityType, entityID, cursor, syncedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("set cursor sync state: %w", err)
@@ -190,7 +197,7 @@ func (s *CursorStore) Get(ctx context.Context, source, entityType, entityID stri
 	var rec CursorRecord
 	var syncedAt string
 	m := s.mapping
-	query := fmt.Sprintf("select st.%s, st.%s, st.%s, st.%s, st.%s from %s as st where st.%s = ? and st.%s = ? and st.%s = ?", quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID))
+	query := fmt.Sprintf("select st.%s, st.%s, st.%s, st.%s, st.%s from %s as st where st.%s = ? and st.%s = ? and st.%s = ?%s", quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), s.declared)
 	err := s.db.QueryRowContext(ctx, query, source, entityType, entityID).Scan(&rec.Source, &rec.EntityType, &rec.EntityID, &rec.Cursor, &syncedAt)
 	if err == sql.ErrNoRows {
 		return CursorRecord{}, false, nil
@@ -258,6 +265,25 @@ func validateIdentifiers(values ...string) error {
 		columns[key] = true
 	}
 	return nil
+}
+
+// SQLite accepts hidden rowid aliases as ordinary SELECT and INSERT targets.
+// JOIN USING resolves declared column names at prepare time. The empty join
+// adds no rows and binds the check to the very statement that uses the table.
+func declaredRowIDFields(table string, columns ...string) string {
+	var names, projected []string
+	for _, column := range columns {
+		switch sqlident.Key(column) {
+		case "rowid", "_rowid_", "oid":
+			names = append(names, quote(column))
+			projected = append(projected, "null as "+quote(column))
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return " and not exists (select 1 from " + quote(table) + " join (select " +
+		strings.Join(projected, ", ") + ") using (" + strings.Join(names, ", ") + ") where 0)"
 }
 
 func quote(value string) string {
