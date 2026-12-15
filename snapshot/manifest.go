@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
@@ -49,7 +50,7 @@ type FileManifest struct {
 var ErrNoManifest = errors.New("pack manifest not found")
 
 func ReadManifest(rootDir string) (Manifest, error) {
-	data, err := os.ReadFile(filepath.Join(rootDir, ManifestName))
+	data, err := os.ReadFile(pathjoin.Under(rootDir, ManifestName))
 	if errors.Is(err, os.ErrNotExist) {
 		return Manifest{}, ErrNoManifest
 	}
@@ -93,7 +94,7 @@ func confinedSnapshotFile(rootDir, rel string) (string, error) {
 	if !filepath.IsLocal(local) || filepath.Clean(local) == "." || strings.ContainsRune(local, 0) {
 		return "", fmt.Errorf("snapshot file path %q is not under the snapshot root", rel)
 	}
-	return filepath.Join(rootDir, local), nil
+	return pathjoin.Under(rootDir, local), nil
 }
 
 type sqliteTableNames map[string]string

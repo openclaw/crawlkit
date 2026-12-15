@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read snapshot manifests and shards from the selected POSIX pack directory when a symlink precedes a parent component.
+
 - Keep file captures, stable copies and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.
 
 - Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
