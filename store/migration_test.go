@@ -1,14 +1,14 @@
 package store
 
 import (
-	"strings"
-	"sync"
-
 	"database/sql"
 	"errors"
-	"modernc.org/sqlite"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+
+	"modernc.org/sqlite"
 )
 
 func TestMigrateRollbackAndRetry(t *testing.T) {
@@ -163,5 +163,64 @@ func TestMigrateRollsBackWhenMarkerWriteIsIgnored(t *testing.T) {
 	}
 	if version, err := st.SchemaVersion(ctx); err != nil || version != 1 {
 		t.Errorf("stored version = %d, %v", version, err)
+	}
+}
+
+func TestMigrateDetectsImplicitRollback(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "rollback.db"), Schema: `
+		create table seen(n integer unique on conflict rollback);
+		insert into seen values(1);
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	err = st.Migrate(ctx, 2, func(tx *sql.Tx, prior int) error {
+		if _, err := tx.ExecContext(ctx, "create table contents(value)"); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "insert into seen values(1)"); err == nil {
+			t.Fatal("expected duplicate")
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("accepted a rolled-back migration")
+	}
+	if n, err := st.SchemaVersion(ctx); err != nil || n != 0 {
+		t.Errorf("marker after rollback = %d, %v", n, err)
+	}
+	var retried bool
+	err = st.Migrate(ctx, 2, func(tx *sql.Tx, prior int) error {
+		retried = true
+		_, err := tx.ExecContext(ctx, "create table contents(value)")
+		return err
+	})
+	if err != nil || !retried {
+		t.Fatalf("retry = %t, %v", retried, err)
+	}
+}
+
+func TestMigrateRequiresVersionTable(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "view.db"), Schema: `
+		create table backing(version integer);
+		create view schema_migrations as select version from backing;
+		create trigger put_marker instead of insert on schema_migrations begin insert into backing values(new.version); end;
+		create trigger clear_marker instead of delete on schema_migrations begin delete from backing; end;
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var called bool
+	err = st.Migrate(ctx, 2, func(*sql.Tx, int) error { called = true; return nil })
+	if err == nil || called {
+		t.Fatalf("accepted version view: callback=%t, error=%v", called, err)
+	}
+	var n int
+	if err := st.DB().QueryRow("select count(*) from backing").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("view writes = %d, %v", n, err)
 	}
 }

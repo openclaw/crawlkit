@@ -177,8 +177,10 @@ func (s *Store) EnsureSchemaVersion(ctx context.Context, version int) error {
 
 // Migrate applies a transaction-compatible change once when the stored version
 // is below target. The callback receives the current version and must use tx
-// for its database changes, leaving transaction control to Migrate. All callback
-// changes and the new marker commit together. A newer stored version is an error.
+// for its database changes, leave transaction control and main.schema_migrations
+// to Migrate, and stop on transaction-ending errors. The callback must finish
+// using tx before it returns. Its changes and the new marker commit together.
+// A newer stored version is an error.
 //
 // The empty version table may be initialized before the first migration. Open
 // the database without Options.Schema or Options.SchemaVersion when managing its
@@ -187,7 +189,7 @@ func (s *Store) Migrate(ctx context.Context, target int, apply func(tx *sql.Tx, 
 	if target <= 0 || apply == nil {
 		return errors.New("schema migration requires a positive target and a callback")
 	}
-	exists, err := s.hasSchemaVersionTable(ctx)
+	exists, err := hasSchemaVersionTable(ctx, s.db)
 	if err != nil {
 		return err
 	}
@@ -207,6 +209,13 @@ func (s *Store) Migrate(ctx context.Context, target int, apply func(tx *sql.Tx, 
 }
 
 func advanceSchemaVersion(ctx context.Context, tx *sql.Tx, version int, apply func(*sql.Tx, int) error) error {
+	exists, err := hasSchemaVersionTable(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return errors.New("main.schema_migrations must be a table")
+	}
 	var current int
 	if err := tx.QueryRowContext(ctx, schemaVersionQuery).Scan(&current); err != nil {
 		return err
@@ -218,8 +227,16 @@ func advanceSchemaVersion(ctx context.Context, tx *sql.Tx, version int, apply fu
 		return nil
 	}
 	if apply != nil {
+		// A constraint using ON CONFLICT ROLLBACK can end the SQLite
+		// transaction while database/sql still has a live *sql.Tx.
+		if _, err := tx.ExecContext(ctx, "savepoint crawlkit_migration"); err != nil {
+			return fmt.Errorf("guard schema migration: %w", err)
+		}
 		if err := apply(tx, current); err != nil {
 			return fmt.Errorf("apply schema migration to version %d: %w", version, err)
+		}
+		if _, err := tx.ExecContext(ctx, "release savepoint crawlkit_migration"); err != nil {
+			return fmt.Errorf("schema migration lost its transaction: %w", err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `delete from main.schema_migrations`); err != nil {
@@ -240,8 +257,10 @@ func advanceSchemaVersion(ctx context.Context, tx *sql.Tx, version int, apply fu
 
 const schemaVersionQuery = `select coalesce(max(version), 0) from main.schema_migrations`
 
-func (s *Store) hasSchemaVersionTable(ctx context.Context) (bool, error) {
-	rows, err := s.db.QueryContext(ctx, `select name from main.sqlite_schema where type = 'table'`)
+func hasSchemaVersionTable(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) (bool, error) {
+	rows, err := db.QueryContext(ctx, `select name from main.sqlite_schema where type = 'table'`)
 	if err != nil {
 		return false, err
 	}
@@ -260,7 +279,7 @@ func (s *Store) hasSchemaVersionTable(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
-	exists, err := s.hasSchemaVersionTable(ctx)
+	exists, err := hasSchemaVersionTable(ctx, s.db)
 	if err != nil || !exists {
 		return 0, err
 	}
