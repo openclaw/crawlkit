@@ -25,40 +25,72 @@ func checkSQLiteBundleNames(source, destination, name string) error {
 	return nil
 }
 
-// If a previously absent input sidecar would be created, it cannot be
-// identified by statting the source. Check its spelling against the staged
-// main in a fresh sibling directory on the destination filesystem.
+// A missing input sidecar can name a future destination through a dangling
+// link. Probe its final spelling in the populated staging directory so both
+// native filename aliases and optional output sidecars are accounted for.
 func checkSQLiteAbsentSidecars(source, target, staged string, inputs map[string]os.FileInfo) error {
-	sourceDir, leaf := filepath.Split(source)
-	targetDir, name := filepath.Split(target)
-	if leaf == name {
-		return nil
-	}
+	targetDir, _ := filepath.Split(target)
 	stageDir, _ := filepath.Split(staged)
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if inputs[suffix] != nil {
 			continue
 		}
-		candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf+suffix))
-		if err != nil {
-			continue // No staged entry was observed under this spelling.
-		}
-		main, err := os.Lstat(staged)
+		missing, err := missingSQLiteEntry(source + suffix)
 		if err != nil {
 			return err
 		}
-		if !os.SameFile(main, candidate) {
+		if missing == "" {
 			continue
 		}
-		same, err := sameSQLiteDir(sourceDir, targetDir)
+		parent, leaf := filepath.Split(missing)
+		candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf))
+		if err != nil || !candidate.Mode().IsRegular() {
+			continue // Nothing will be installed under this spelling.
+		}
+		same, err := sameSQLiteDir(parent, targetDir)
+		if os.IsNotExist(err) {
+			continue // Publication cannot create a missing parent.
+		}
 		if err != nil {
 			return err
 		}
 		if same {
-			return fmt.Errorf("sqlite snapshot destination %q would create source sidecar %q", target, source+suffix)
+			return fmt.Errorf("sqlite snapshot destination would create source sidecar %q through %q", source+suffix, missing)
 		}
 	}
 	return nil
+}
+
+func missingSQLiteEntry(path string) (string, error) {
+	for links := 0; links <= 255; links++ {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return path, nil
+		}
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return "", err
+		}
+		path, err = sqliteLinkTarget(path)
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("too many sqlite snapshot source links at %q", path)
+}
+
+func sqliteLinkTarget(path string) (string, error) {
+	next, err := os.Readlink(path)
+	if err != nil || filepath.IsAbs(next) {
+		return next, err
+	}
+	if filepath.VolumeName(next) != "" {
+		return filepath.Abs(next)
+	}
+	if len(next) > 0 && os.IsPathSeparator(next[0]) {
+		return filepath.VolumeName(path) + next, nil
+	}
+	parent, _ := filepath.Split(path)
+	return parent + next, nil
 }
 
 func sameSQLiteDir(a, b string) (bool, error) {
@@ -127,26 +159,10 @@ func sqliteSourceUsesEntry(source, target string, entry os.FileInfo) (bool, erro
 		if info.Mode()&os.ModeSymlink == 0 {
 			return false, nil
 		}
-		next, err := os.Readlink(source)
+		source, err = sqliteLinkTarget(source)
 		if err != nil {
 			return false, err
 		}
-		if !filepath.IsAbs(next) {
-			parent, _ := filepath.Split(source)
-			if filepath.Separator == '/' {
-				next = parent + next
-			} else if filepath.VolumeName(next) == "" && len(next) > 0 && !os.IsPathSeparator(next[0]) {
-				next = filepath.Join(parent, next)
-			} else if filepath.VolumeName(next) == "" {
-				next = filepath.VolumeName(source) + next
-			} else {
-				next, err = filepath.Abs(next)
-				if err != nil {
-					return false, err
-				}
-			}
-		}
-		source = next
 	}
 	return false, fmt.Errorf("too many sqlite snapshot source links at %q", source)
 }
