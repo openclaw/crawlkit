@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name.
+
 - Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
 
 - Report errors reading the selected branch's tracking configuration during mirror pull and preserve exact remote names.
