@@ -131,7 +131,7 @@ func (w *shardWriter) Write(p []byte) (int, error) {
 
 func (w *shardWriter) open() error {
 	rel := filepath.ToSlash(filepath.Join(w.relDir, fmt.Sprintf("%06d.jsonl.gz", w.nextShard)))
-	file, err := w.root.OpenFile(filepath.FromSlash(rel), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := createPrivateFile(w.root, filepath.FromSlash(rel))
 	if err != nil {
 		return fmt.Errorf("create %s: %w", rel, err)
 	}

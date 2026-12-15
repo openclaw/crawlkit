@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve owner access to snapshot manifests, table shards, and managed sidecars published under restrictive umasks.
+
 - Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
 
 - Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.

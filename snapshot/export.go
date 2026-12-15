@@ -170,9 +170,22 @@ func publishSnapshotManifest(ctx context.Context, root *os.Root, manifest Manife
 	return publishSnapshotManifestData(ctx, root, data, generation)
 }
 
+// createPrivateFile keeps published data readable by its owner even when
+// the process umask removes owner permissions.
+func createPrivateFile(root *os.Root, name string) (*os.File, error) {
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Chmod(0o600); err != nil {
+		return nil, errors.Join(err, file.Close(), root.Remove(name))
+	}
+	return file, nil
+}
+
 func publishSnapshotManifestData(ctx context.Context, root *os.Root, data []byte, generation string) error {
 	tmp := ".manifest-" + generation + ".tmp"
-	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := createPrivateFile(root, tmp)
 	if err != nil {
 		return err
 	}
