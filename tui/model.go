@@ -98,7 +98,7 @@ func newModel(opts Options) model {
 	}
 	m := model{
 		title:          strings.TrimSpace(opts.Title),
-		items:          append([]Item(nil), opts.Items...),
+		items:          cloneItems(opts.Items),
 		refresh:        opts.Refresh,
 		refreshEvery:   opts.RefreshEvery,
 		ctx:            context.Background(),

@@ -1630,6 +1630,49 @@ func TestRefreshKeyReloadsRowsLikeGitcrawl(t *testing.T) {
 	}
 }
 
+func TestUnchangedRefreshKeepsSelectedOccurrence(t *testing.T) {
+	for _, id := range []string{"", "7"} {
+		items := []Item{
+			{Kind: "page", ID: id, Title: "Checklist", Scope: "A", Detail: "alpha"},
+			{Kind: "page", ID: id, Title: "Checklist", Scope: "B", Detail: "beta"},
+		}
+		m := newModel(Options{Layout: LayoutDocument, SourceKind: SourceLocal, Items: items,
+			Refresh: func(context.Context) ([]Item, error) { return items, nil }})
+		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+		m = updated.(model)
+		// The selection can change while the refresh command is in flight.
+		m.selectItemIndex(1)
+		updated, _ = m.Update(cmd())
+		m = updated.(model)
+		row, ok := m.selectedItem()
+		if !ok || row.Detail != "beta" || row.Scope != "B" || m.status != "Local data already current" {
+			t.Errorf("unchanged refresh for id %q selected %q in %q, status %q", id, row.Detail, row.Scope, m.status)
+		}
+	}
+}
+
+func TestRefreshNoticesReusedRowMetadata(t *testing.T) {
+	items := []Item{{ID: "7", Title: "Checklist", Tags: []string{"old"}, Fields: map[string]string{"state": "old"}}}
+	m := newModel(Options{SourceKind: SourceLocal, Items: items, Refresh: func(context.Context) ([]Item, error) {
+		items[0].Tags[0] = "new"
+		items[0].Fields["state"] = "new"
+		return items, nil
+	}})
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(model)
+	msg := cmd()
+	items[0].Tags[0] = "later"
+	items[0].Fields["state"] = "later"
+	if got := m.items[0]; got.Tags[0] != "old" || got.Fields["state"] != "old" {
+		t.Error("source mutation reached the displayed row before refresh completion")
+	}
+	updated, _ = m.Update(msg)
+	m = updated.(model)
+	if m.status != "Refreshed local data: 1 row(s)" || m.items[0].Tags[0] != "new" || m.items[0].Fields["state"] != "new" {
+		t.Fatalf("changed row metadata after refresh: %#v, status %q", m.items[0], m.status)
+	}
+}
+
 func TestRefreshCurrentStatusUsesGitcrawlSourceLanguage(t *testing.T) {
 	m := newModel(Options{
 		Title:      "notcrawl archive",

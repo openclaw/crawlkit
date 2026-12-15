@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
+
 - Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
 
 - Report launchd paths that cannot be represented in a plist before installing the schedule.
