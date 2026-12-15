@@ -52,6 +52,10 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	if err := ensureDBFile(path); err != nil {
 		return nil, err
 	}
+	path, err = pinRelativeDBPath(opts.Path, path)
+	if err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", writeDSN(path))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -102,6 +106,10 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 		if _, err := os.Stat(resolved); err != nil {
 			return nil, fmt.Errorf("stat sqlite db: %w", err)
 		}
+	}
+	resolved, err = pinRelativeDBPath(path, resolved)
+	if err != nil {
+		return nil, err
 	}
 	db, err := sql.Open("sqlite", readOnlyDSN(resolved))
 	if err != nil {
@@ -277,12 +285,21 @@ func resolveDBPath(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
 	}
-	// Getwd may return the logical PWD, which can be a retargetable alias.
-	dir, err = filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
-	}
 	return strings.TrimSuffix(dir, "/") + "/" + path, nil
+}
+
+// Once the database exists, bind a relative name to the actual target before
+// SQLite opens any connections. Getwd may contain a POSIX symlink or Windows
+// junction that can be retargeted without changing the open database.
+func pinRelativeDBPath(original, resolved string) (string, error) {
+	if original == ":memory:" || strings.HasPrefix(original, "file:") || filepath.IsAbs(original) {
+		return resolved, nil
+	}
+	target, err := filepath.EvalSymlinks(resolved)
+	if err != nil {
+		return "", fmt.Errorf("resolve sqlite file: %w", err)
+	}
+	return target, nil
 }
 
 func writeDSN(path string) string {
