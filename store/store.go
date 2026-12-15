@@ -414,6 +414,11 @@ func writeDSN(path string) string {
 }
 
 func readOnlyDSN(path string) string {
+	if path == ":memory:" {
+		// Read-only stores use one connection. Keep SQLite's anonymous
+		// filename so mode=ro opens memory without looking up a disk file.
+		path = "file::memory:?cache=private"
+	}
 	return dsn(path, "mode=ro&_pragma=query_only(1)&_pragma=foreign_keys(1)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)&_pragma=busy_timeout(5000)")
 }
 

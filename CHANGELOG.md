@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
+
 - Report errors reading the selected branch's tracking configuration during mirror pull and preserve exact remote names.
 
 - Preserve local commits when Git branch lookup fails during mirror pull.
