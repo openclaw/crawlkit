@@ -42,8 +42,8 @@ type QueryResult struct {
 // On Windows, plain filesystem paths with trailing spaces or dots in a
 // component are rejected before access because Win32 can alias neighboring files.
 func Open(ctx context.Context, opts Options) (*Store, error) {
-	path := opts.Path
-	if err := validatePath(path); err != nil {
+	path, err := resolveDBPath(opts.Path)
+	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -65,7 +65,7 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	store := &Store{db: db, path: path}
+	store := &Store{db: db, path: opts.Path}
 	if opts.SchemaVersion > 0 {
 		current, err := store.SchemaVersion(ctx)
 		if err != nil {
@@ -94,15 +94,16 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 
 // OpenReadOnly accepts the same path forms as Open and opens read-only.
 func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
-	if err := validatePath(path); err != nil {
+	resolved, err := resolveDBPath(path)
+	if err != nil {
 		return nil, err
 	}
-	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
-		if _, err := os.Stat(path); err != nil {
+	if resolved != ":memory:" && !strings.HasPrefix(resolved, "file:") {
+		if _, err := os.Stat(resolved); err != nil {
 			return nil, fmt.Errorf("stat sqlite db: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", readOnlyDSN(path))
+	db, err := sql.Open("sqlite", readOnlyDSN(resolved))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite readonly: %w", err)
 	}
@@ -249,6 +250,25 @@ func validatePath(path string) error {
 		}
 	}
 	return nil
+}
+
+// Bind ordinary paths to the working directory before the pool can open more
+// connections. Preserve POSIX traversal through symlinks preceding "..".
+func resolveDBPath(path string) (string, error) {
+	if err := validatePath(path); err != nil {
+		return "", err
+	}
+	if path == ":memory:" || strings.HasPrefix(path, "file:") || filepath.IsAbs(path) {
+		return path, nil
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Abs(path)
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
+	}
+	return strings.TrimSuffix(dir, "/") + "/" + path, nil
 }
 
 func writeDSN(path string) string {
