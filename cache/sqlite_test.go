@@ -459,3 +459,34 @@ func TestSnapshotSQLiteUsesSelectedDirectory(t *testing.T) {
 		t.Fatalf("unexpected neighbor entries: %v, %v", entries, err)
 	}
 }
+
+func TestSQLiteBundleRollbackPreservesEntrySpelling(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "archive.db")
+	old := filepath.Join(dir, "Archive.DB")
+	writeFile(t, old, "previous")
+	if _, err := os.Lstat(target); os.IsNotExist(err) {
+		t.Skip("case-sensitive filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	// A second name for the inode must survive unchanged as well.
+	if err := os.Link(old, filepath.Join(dir, "alias")); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	staged := filepath.Join(t.TempDir(), "next.db")
+	previous := filepath.Join(t.TempDir(), "previous.db")
+	writeFile(t, staged+"-wal", "new wal")
+	keep, err := publishSQLiteBundle(staged, previous, target, map[string]bool{"": true, "-wal": true})
+	if err == nil || keep {
+		t.Fatalf("rollback returned keep=%t, err=%v", keep, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 || entries[0].Name() != "Archive.DB" || entries[1].Name() != "alias" {
+		t.Fatalf("unexpected names after rollback: %v, %v", entries, err)
+	}
+	data, err := os.ReadFile(old)
+	if err != nil || string(data) != "previous" {
+		t.Fatalf("previous bytes = %q, %v", data, err)
+	}
+}

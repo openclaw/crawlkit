@@ -48,7 +48,8 @@ func captureDirectory(dir string) (string, error) {
 // spaces or dots in Windows path components are rejected.
 // The caller owns DestinationDir and decides whether snapshots are temporary
 // or retained. The caller must exclude concurrent destination readers/writers
-// during replacement; publishing three fixed filenames is not atomic.
+// during replacement; publishing three fixed filenames is not atomic. Replacing
+// existing files requires a directory listing so rollback can restore their names.
 func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	source := opts.SourcePath
 	if source == "" {
@@ -133,6 +134,10 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 
 func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {
 	suffixes := []string{"", "-wal", "-shm"}
+	targetDir, _ := filepath.Split(target)
+	if targetDir == "" {
+		targetDir = "."
+	}
 	var old, published []string
 	for _, suffix := range suffixes {
 		info, err := os.Lstat(target + suffix)
@@ -147,7 +152,16 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 		}
 		old = append(old, suffix)
 	}
-	var moved []string
+	var names map[string]bool
+	if len(old) > 0 {
+		var err error
+		names, err = bundleNames(targetDir)
+		if err != nil {
+			return false, fmt.Errorf("list existing sqlite snapshot names: %w", err)
+		}
+	}
+	type priorPart struct{ suffix, path string }
+	var moved []priorPart
 	rollback := func(cause error) (bool, error) {
 		var restoreErr error
 		for _, suffix := range published {
@@ -155,8 +169,8 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 				restoreErr = errors.Join(restoreErr, err)
 			}
 		}
-		for _, suffix := range moved {
-			if err := os.Rename(previous+suffix, target+suffix); err != nil {
+		for _, part := range moved {
+			if err := os.Rename(previous+part.suffix, part.path); err != nil {
 				restoreErr = errors.Join(restoreErr, err)
 			}
 		}
@@ -169,7 +183,20 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 		if err := os.Rename(target+suffix, previous+suffix); err != nil {
 			return rollback(err)
 		}
-		moved = append(moved, suffix)
+		name := filepath.Base(target + suffix)
+		if !names[name] {
+			// An aliased lookup can match on case or Unicode normalization.
+			// Identify the directory entry removed by this rename. Inode
+			// comparisons alone cannot distinguish two existing hard links.
+			var err error
+			name, err = removedBundleName(targetDir, names)
+			if err != nil {
+				_, undoErr := rollback(err)
+				return true, fmt.Errorf("%w; prior sqlite file retained at %s", undoErr, previous+suffix)
+			}
+		}
+		delete(names, name)
+		moved = append(moved, priorPart{suffix, pathjoin.Under(targetDir, name)})
 	}
 	// Install the new sidecars before making their corresponding main visible.
 	for _, suffix := range []string{"-wal", "-shm", ""} {
@@ -182,6 +209,38 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 		published = append(published, suffix)
 	}
 	return false, nil
+}
+
+func bundleNames(dir string) (map[string]bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		names[entry.Name()] = true
+	}
+	return names, nil
+}
+
+func removedBundleName(dir string, before map[string]bool) (string, error) {
+	after, err := bundleNames(dir)
+	if err != nil {
+		return "", err
+	}
+	var removed string
+	for name := range before {
+		if !after[name] {
+			if removed != "" {
+				return "", errors.New("sqlite snapshot destination changed during replacement")
+			}
+			removed = name
+		}
+	}
+	if removed == "" {
+		return "", errors.New("prior sqlite snapshot entry could not be identified")
+	}
+	return removed, nil
 }
 
 // SQLiteModifiedAfter reports whether path or either WAL/SHM sidecar is strictly
