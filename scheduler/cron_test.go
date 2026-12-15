@@ -84,3 +84,39 @@ func cronShellCommand(t *testing.T, field string) string {
 	}
 	return command.String()
 }
+
+func TestCronLogDirectoryHonorsUmask(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell and file modes")
+	}
+	for _, tc := range []struct {
+		mask        string
+		dir, output os.FileMode
+	}{{"002", 0o755, 0o664}, {"077", 0o700, 0o600}} {
+		t.Run(tc.mask, func(t *testing.T) {
+			dir := t.TempDir()
+			logs := filepath.Join(dir, "logs")
+			plan, err := PlanInstall(InstallOptions{Backend: "cron", Executable: "true", Paths: Paths{ConfigPath: filepath.Join(dir, "config"), LogDir: logs}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, field, ok := strings.Cut(plan.Content, "* * * * ")
+			if !ok {
+				t.Fatalf("unexpected cron schedule: %q", plan.Content)
+			}
+			cmd := cronShellCommand(t, strings.TrimSuffix(field, "\n"))
+			if output, err := exec.Command("sh", "-c", "umask "+tc.mask+"\n"+cmd).CombinedOutput(); err != nil {
+				t.Fatalf("first cron run: %v: %s", err, output)
+			}
+			for path, want := range map[string]os.FileMode{logs: tc.dir, filepath.Join(logs, "crawlctl-cron.log"): tc.output} {
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := info.Mode().Perm(); got != want {
+					t.Errorf("%s mode = %04o, want %04o", filepath.Base(path), got, want)
+				}
+			}
+		})
+	}
+}
