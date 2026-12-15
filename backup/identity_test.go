@@ -189,3 +189,49 @@ func TestPreparedIdentityTargetSurvivesParentLinkRetarget(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeIdentityUsesPhysicalWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX logical working directory")
+	}
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			root := t.TempDir()
+			child := filepath.Join(root, "selected", "child")
+			profileOK(t, os.MkdirAll(child, 0o700))
+			alias := filepath.Join(root, "alias")
+			profileOK(t, os.Symlink(child, alias))
+			t.Chdir(alias)
+			t.Setenv("PWD", alias)
+			recipient, err := EnsureIdentityProfile("../keys/fixture.age", profile)
+			profileOK(t, err)
+			got, err := RecipientFromIdentityProfile("../keys/fixture.age", profile)
+			profileOK(t, err)
+			if got != recipient {
+				t.Fatal("relative path reopened a different identity")
+			}
+			if _, err := os.Stat(filepath.Join(root, "keys")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected identity directory beside the working-directory alias: %v", err)
+			}
+		})
+	}
+}
+
+func TestLegacyIdentityDirectoryAllowsCreation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink and parent traversal")
+	}
+	root := t.TempDir()
+	child := filepath.Join(root, "selected", "child")
+	profileOK(t, os.MkdirAll(child, 0o700))
+	profileOK(t, os.Symlink(child, filepath.Join(root, "link")))
+	profileOK(t, os.Mkdir(filepath.Join(root, "identity"), 0o700))
+	t.Setenv("HOME", root)
+	recipient, err := EnsureIdentity("~/link/../identity")
+	profileOK(t, err)
+	got, err := RecipientFromIdentity(filepath.Join(root, "selected", "identity"))
+	profileOK(t, err)
+	if got != recipient {
+		t.Fatal("created a different recipient")
+	}
+}
