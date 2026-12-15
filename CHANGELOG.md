@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
+
 - Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
 
 - Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
