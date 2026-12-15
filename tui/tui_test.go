@@ -2310,3 +2310,16 @@ func TestMachineIDTitlePreservesUTF8Boundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestRowFieldAliasesSelectConsistentValues(t *testing.T) {
+	row := Row{Fields: map[string]string{
+		"canonical": "preferred", " canonical ": "alias",
+		" alias": "first", "alias ": "second",
+	}}
+	for range 64 {
+		got := row.Item().Fields
+		if len(got) != 2 || got["canonical"] != "preferred" || got["alias"] != "first" {
+			t.Fatalf("display field selection = %#v", got)
+		}
+	}
+}
