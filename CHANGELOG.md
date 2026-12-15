@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.
+
 - Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
 
 - Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
