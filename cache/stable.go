@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/pathjoin"
@@ -133,6 +135,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	if tmp == "" {
 		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
 	}
+	tmp, selected := stableStagePaths(tmp)
 	removeDir := os.RemoveAll
 	if setupErr != nil {
 		// The stage was created, but its mode or ACL could not be established.
@@ -145,7 +148,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		cleanupMu.Lock()
 		defer cleanupMu.Unlock()
 		if !removed {
-			err := removeDir(tmp)
+			err := removeDir(selected)
 			removed = err == nil || errors.Is(err, os.ErrNotExist)
 		}
 	}
@@ -174,7 +177,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			}
 			continue
 		}
-		reportDir, copies := stableReportPaths(tmp, copies)
+		reportDir, copies := stableReportPaths(tmp, selected, copies)
 		if opts.Verify != nil {
 			if err := opts.Verify(ctx, copies); err != nil {
 				return "", nil, remove, err
@@ -189,22 +192,39 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	}
 }
 
-// Prefer a resolved prefix for callers that derive parent directories. Keep the
-// literal path when expansion would make the directory or any copy unusable.
-func stableReportPaths(dir string, copies []string) (string, []string) {
-	if !pathjoin.HasPOSIXParent(dir) {
-		return dir, copies
-	}
-	resolved, err := pathjoin.ResolveDir(dir)
-	if err != nil {
-		return dir, copies
+// Bind a relative spelling to the starting directory and remember a physical
+// path for cleanup before any callbacks can change cwd or retarget a symlink.
+// A short literal spelling can still work when path expansion fails.
+func stableStagePaths(dir string) (string, string) {
+	if runtime.GOOS == "windows" {
+		return dir, dir
 	}
 	selected, err := os.Stat(dir)
 	if err != nil {
-		return dir, copies
+		return dir, dir
 	}
-	candidate, err := os.Stat(resolved)
-	if err != nil || !os.SameFile(selected, candidate) {
+	same := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && os.SameFile(selected, info)
+	}
+	if !filepath.IsAbs(dir) {
+		if cwd, err := syscall.Getwd(); err == nil {
+			absolute := strings.TrimRight(cwd, "/") + "/" + dir
+			if same(absolute) {
+				dir = absolute
+			}
+		}
+	}
+	physical, err := filepath.EvalSymlinks(dir)
+	if err == nil && same(physical) {
+		return dir, physical
+	}
+	return dir, dir
+}
+
+// Keep the literal prefix when the expanded path would make any copy unusable.
+func stableReportPaths(dir, resolved string, copies []string) (string, []string) {
+	if dir == resolved {
 		return dir, copies
 	}
 	if len(copies) == 0 {

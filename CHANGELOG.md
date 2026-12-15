@@ -8,6 +8,8 @@
 
 - Capture main-only SQLite databases on Windows when the volume confirms that the optional sidecar name exceeds its component limit.
 
+- Keep stable copies and cleanup reachable after changing the working directory or retargeting the input directory alias when the physical stage path is available.
+
 - Keep a short, usable path for stable cache copies when resolving the staging directory would exceed a filesystem path limit or require additional metadata access.
 
 - Preserve owner access to stable cache copies when the process umask masks owner permissions.

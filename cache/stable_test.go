@@ -683,3 +683,71 @@ func TestStableCopyPreservesMissingCopies(t *testing.T) {
 		}
 	}
 }
+
+func TestStableCopySurvivesWorkingDirectoryChange(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	if err := os.Mkdir("copies", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("source", []byte("archive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path, cleanup, err := CopyStable(t.Context(), "source", StableOptions{TempDir: "copies"})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "archive" {
+		t.Errorf("reopen after chdir: %q, %v", got, err)
+	}
+	cleanup()
+	assertEmptyDir(t, filepath.Join(base, "copies"))
+}
+
+func TestStableCleanupAfterVerifyRetargetsParent(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	base := t.TempDir()
+	for _, parent := range []string{"first", "second"} {
+		for _, child := range []string{"child", "dest"} {
+			if err := os.MkdirAll(filepath.Join(base, parent, child), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink("first/child", link); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(base, "source")
+	writeFile(t, source, "contents")
+	path, cleanup, err := CopyStable(t.Context(), source, StableOptions{TempDir: link + "/../dest",
+		Verify: func(_ context.Context, copies []string) error {
+			if err := os.Remove(link); err != nil {
+				return err
+			}
+			if err := os.Symlink("second/child", link); err != nil {
+				return err
+			}
+			got, err := os.ReadFile(copies[0])
+			if err == nil && string(got) != "contents" {
+				t.Errorf("verify saw %q", got)
+			}
+			return err
+		},
+	})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	assertEmptyDir(t, filepath.Join(base, "first", "dest"))
+	assertEmptyDir(t, filepath.Join(base, "second", "dest"))
+}
