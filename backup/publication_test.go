@@ -846,7 +846,7 @@ func TestUnretainedBackupPathsExcludesDirectoryWithoutRetainedObjects(t *testing
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	stale, err := unretainedBackupPaths(t.Context(), nil, []string{dir})
+	stale, err := unretainedBackupPaths(t.Context(), filepath.Dir(dir), nil, []string{dir})
 	if err != nil || len(stale) != 0 {
 		t.Fatalf("directory selected for cleanup: %v, %v", stale, err)
 	}

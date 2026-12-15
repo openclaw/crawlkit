@@ -733,7 +733,7 @@ func removePreviousBackupFiles(ctx context.Context, repo string, previous, curre
 			candidates = append(candidates, target)
 		}
 	}
-	stale, err := unretainedBackupPaths(ctx, keep, candidates)
+	stale, err := unretainedBackupPaths(ctx, repo, keep, candidates)
 	if err != nil {
 		return err
 	}
@@ -841,7 +841,7 @@ func removeStaleShards(ctx context.Context, repo string, shards []ShardEntry) er
 		return err
 	}
 	maps.Copy(keep, paths)
-	stale, err = unretainedBackupPaths(ctx, keep, stale)
+	stale, err = unretainedBackupPaths(ctx, repo, keep, stale)
 	if err != nil {
 		return err
 	}

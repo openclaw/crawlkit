@@ -46,7 +46,7 @@ func (r *shardReuse) objectKey(cfg Config, path string) (string, error) {
 		entry := backupEntry{target, info}
 		bucket := hint(info)
 		for _, other := range r.groups[bucket] {
-			same, err := sameBackupEntry(entry, other.entry)
+			same, err := sameBackupEntry(entry, other.entry, cfg.Repo)
 			if err != nil {
 				return "", err
 			}

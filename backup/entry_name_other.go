@@ -2,6 +2,6 @@
 
 package backup
 
-func resolveLinkedSpelling(string, string, []string) (string, error) {
+func resolveLinkedSpelling(string, string, []string, string) (string, error) {
 	return "", nil
 }

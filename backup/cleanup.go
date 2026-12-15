@@ -27,7 +27,7 @@ func hint(info os.FileInfo) entryHint {
 	return entryHint{info.Size(), info.ModTime().UnixNano(), info.Mode().Type()}
 }
 
-func storedLeaf(entry backupEntry) (string, error) {
+func storedLeaf(entry backupEntry, repo string) (string, error) {
 	if name, ok := pathjoin.StoredEntryName(entry.path); ok {
 		return name, nil
 	}
@@ -57,7 +57,7 @@ func storedLeaf(entry backupEntry) (string, error) {
 	case 1:
 		return matches[0], nil
 	default:
-		name, err := resolveLinkedSpelling(dir, leaf, matches)
+		name, err := resolveLinkedSpelling(dir, leaf, matches, repo)
 		if err == nil && name == "" {
 			err = fmt.Errorf("ambiguous backup directory entry: %s", entry.path)
 		}
@@ -65,7 +65,7 @@ func storedLeaf(entry backupEntry) (string, error) {
 	}
 }
 
-func sameBackupEntry(a, b backupEntry) (bool, error) {
+func sameBackupEntry(a, b backupEntry, repo string) (bool, error) {
 	if !os.SameFile(a.info, b.info) {
 		return false, nil
 	}
@@ -84,11 +84,11 @@ func sameBackupEntry(a, b backupEntry) (bool, error) {
 	if al == bl {
 		return true, nil
 	}
-	an, err := storedLeaf(a)
+	an, err := storedLeaf(a, repo)
 	if err != nil {
 		return false, err
 	}
-	bn, err := storedLeaf(b)
+	bn, err := storedLeaf(b, repo)
 	return an == bn, err
 }
 
@@ -170,7 +170,7 @@ func retainedObjects(ctx context.Context, keep map[string]bool) (map[entryHint][
 
 // Names already matched verbatim are excluded by the caller. Resolve the
 // remaining entries before unlinking anything in the archive.
-func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates []string) ([]string, error) {
+func unretainedBackupPaths(ctx context.Context, repo string, keep map[string]bool, candidates []string) ([]string, error) {
 	if len(candidates) == 0 {
 		return candidates, ctx.Err()
 	}
@@ -197,7 +197,7 @@ func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates
 		}
 		retained := false
 		for _, entry := range byFile[hint(info)] {
-			same, err := sameBackupEntry(entry, backupEntry{path, info})
+			same, err := sameBackupEntry(entry, backupEntry{path, info}, repo)
 			if err != nil {
 				return nil, err
 			}

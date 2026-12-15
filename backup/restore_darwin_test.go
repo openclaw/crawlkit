@@ -224,3 +224,65 @@ func TestPruneShortPathFromDeepWorkingDirectory(t *testing.T) {
 		t.Fatalf("obsolete file: %v", err)
 	}
 }
+
+func TestPruneLinkedSpellingsWithRestrictedScratch(t *testing.T) {
+	for _, restricted := range []string{"umask", "parent"} {
+		t.Run(restricted, func(t *testing.T) {
+			repo := t.TempDir()
+			parent := filepath.Join(repo, "data", "kept")
+			if err := os.MkdirAll(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			first := filepath.Join(parent, "A.age")
+			if err := os.Symlink("target", first); err != nil {
+				t.Fatal(err)
+			}
+			if err := unix.Linkat(unix.AT_FDCWD, first, unix.AT_FDCWD, filepath.Join(parent, "B.age"), 0); err != nil {
+				t.Fatal(err)
+			}
+			obsolete := filepath.Join(repo, "data", "old.age")
+			if err := os.WriteFile(obsolete, []byte("stale"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var keep []ShardEntry
+			for _, leaf := range []string{"A.age", "B.age"} {
+				alias := strings.ToLower(leaf)
+				if _, err := os.Lstat(filepath.Join(parent, alias)); os.IsNotExist(err) {
+					alias = leaf
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				keep = append(keep, ShardEntry{Path: "data/kept/" + alias})
+			}
+			if restricted == "parent" {
+				if err := os.Chmod(parent, 0555); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(parent, 0700); err != nil {
+						t.Error(err)
+					}
+				})
+			} else {
+				mode := unix.Umask(0777)
+				defer unix.Umask(mode)
+			}
+			if err := RemoveStaleShards(repo, keep); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(obsolete); !os.IsNotExist(err) {
+				t.Fatalf("obsolete file: %v", err)
+			}
+			for _, leaf := range []string{"A.age", "B.age"} {
+				if got, err := os.Readlink(filepath.Join(parent, leaf)); err != nil || got != "target" {
+					t.Fatalf("retained link: %q, %v", got, err)
+				}
+			}
+			for dir, count := range map[string]int{repo: 1, filepath.Join(repo, "data"): 1, parent: 2} {
+				if names, err := os.ReadDir(dir); err != nil || len(names) != count {
+					t.Fatalf("remaining entries: %v, %v", names, err)
+				}
+			}
+		})
+	}
+}
