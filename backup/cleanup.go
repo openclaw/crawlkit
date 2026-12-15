@@ -10,30 +10,6 @@ import (
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
-// A link at data/files can reserve an ancestor of data. In that case the
-// walk starts inside the attachment tree and must leave every entry alone.
-func directoryHasAncestor(path string, wanted os.FileInfo) (bool, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return false, err
-	}
-	dir, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return false, err
-	}
-	for {
-		info, err := os.Stat(dir)
-		if err != nil || os.SameFile(wanted, info) {
-			return err == nil, err
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return false, nil
-		}
-		dir = parent
-	}
-}
-
 type backupEntry struct {
 	path string
 	info os.FileInfo
