@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep file captures usable when an ancestor permits traversal but restricts metadata lookups.
+
 - Keep file captures in the selected cache directory when its POSIX path traverses a symlink before a parent component.
 
 - Identify the last file that changed when a stable multi-file cache copy exhausts its retries.

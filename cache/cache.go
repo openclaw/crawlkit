@@ -25,6 +25,24 @@ type Snapshot struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// When a parent denies metadata access, child lookups can still succeed. Keep
+// the literal traversal unless the cleaned spelling selects the same directory.
+func captureDirectory(dir string) (string, error) {
+	resolved, err := pathjoin.ResolveDir(dir)
+	if !errors.Is(err, os.ErrPermission) {
+		return resolved, err
+	}
+	literal, statErr := os.Stat(dir)
+	if statErr != nil {
+		return "", err
+	}
+	clean := filepath.Clean(dir)
+	if info, err := os.Stat(clean); err == nil && os.SameFile(info, literal) {
+		return clean, nil
+	}
+	return dir, nil
+}
+
 // SnapshotFile copies a file without replacing an existing capture. The cache
 // filesystem must support hard links for atomic publication. A name collision
 // returns an error matching os.ErrExist.
@@ -52,7 +70,7 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)
 	}
-	directory, err := pathjoin.ResolveDir(opts.CacheDir)
+	directory, err := captureDirectory(opts.CacheDir)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve cache directory: %w", err)
 	}
@@ -64,7 +82,7 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return Snapshot{}, fmt.Errorf("snapshot name must be a file name: %q", name)
 	}
-	target := filepath.Join(directory, createdAt.Format("20060102T150405Z")+"-"+name)
+	target := pathjoin.Under(directory, createdAt.Format("20060102T150405Z")+"-"+name)
 	src, err := os.Open(opts.SourcePath)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("open source: %w", err)
