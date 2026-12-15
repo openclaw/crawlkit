@@ -1104,11 +1104,11 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 				}
 				t.Cleanup(func() { conn.ExecContext(ctx, "rollback") })
 			}
-			err := createDBTarget(path, func(temp, dest string) (bool, error) {
+			err := createDBTarget(path, func(dirFD int, temp, dest string) (bool, error) {
 				if !creatorWins {
 					lock()
 				}
-				consumed, err := publishDBFile(temp, dest)
+				consumed, err := publishDBFile(dirFD, temp, dest)
 				if err == nil {
 					lock()
 				}
@@ -1134,7 +1134,7 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	var staging string
-	err := prepareDBFile(path, func(temp, dest string) (bool, error) {
+	err := prepareDBFile(path, func(_ int, temp, dest string) (bool, error) {
 		// Simulate the atomic rename publisher, then reuse its vacated name.
 		if err := os.Rename(temp, dest); err != nil {
 			return false, err

@@ -4,4 +4,6 @@ package store
 
 import "os"
 
-func publishDBFile(temp, path string) (consumed bool, err error) { return false, os.Link(temp, path) }
+func publishDBFile(_ int, temp, path string) (consumed bool, err error) {
+	return false, os.Link(temp, path)
+}

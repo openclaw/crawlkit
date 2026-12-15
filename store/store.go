@@ -456,10 +456,12 @@ func ensureDBFile(path string) error {
 	return createDBTarget(path, publishDBFile)
 }
 
+type dbPublisher func(dirFD int, temp, target string) (consumed bool, err error)
+
 // A final symlink can name a database that has yet to be created. Follow
 // that link without opening an existing database descriptor: closing an
 // unrelated descriptor for that inode can release POSIX SQLite locks.
-func createDBTarget(path string, publish func(string, string) (consumed bool, err error)) error {
+func createDBTarget(path string, publish dbPublisher) error {
 	for depth := 0; depth <= 40; depth++ {
 		if _, err := os.Stat(path); err == nil {
 			return nil
@@ -498,19 +500,26 @@ func createDBTarget(path string, publish func(string, string) (consumed bool, er
 	return errors.New("too many pathname changes resolving sqlite file")
 }
 
-func prepareDBFile(path string, publish func(string, string) (consumed bool, err error)) (err error) {
-	dir, _ := filepath.Split(path)
+func prepareDBFile(path string, publish dbPublisher) error {
+	dir, leaf := filepath.Split(path)
 	file, err := os.CreateTemp(dir, ".crawlkit-db-*")
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		return prepareLongDBFile(dir, leaf, publish, err)
+	}
 	if err != nil {
 		return fmt.Errorf("prepare sqlite db: %w", err)
 	}
+	return finishDBFile(file, dbPathFD, path, publish, os.Remove)
+}
+
+func finishDBFile(file *os.File, dirFD int, path string, publish dbPublisher, remove func(string) error) (err error) {
 	temp := file.Name()
 	consumed := false
 	if err = file.Close(); err == nil {
-		consumed, err = publish(temp, path)
+		consumed, err = publish(dirFD, temp, path)
 	}
 	if !consumed {
-		if cleanup := os.Remove(temp); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
+		if cleanup := remove(temp); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
 			return fmt.Errorf("remove prepared sqlite file after publication result %v: %w", err, cleanup)
 		}
 	}

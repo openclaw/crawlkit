@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create SQLite databases on Darwin and Linux when the requested path fits but the temporary filename exceeds the path limit.
+
 - Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction. Reject resolved targets whose trailing spaces or dots would redirect SQLite to a neighboring file.
 
 - Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.

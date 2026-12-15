@@ -2,7 +2,7 @@ package store
 
 import "golang.org/x/sys/windows"
 
-func publishDBFile(temp, path string) (consumed bool, err error) {
+func publishDBFile(_ int, temp, path string) (consumed bool, err error) {
 	from, err := windows.UTF16PtrFromString(temp)
 	if err != nil {
 		return false, err
