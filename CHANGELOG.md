@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve archive bytes and commit IDs when Git writes trace output or warnings during a successful mirror read.
+
 - Recognize legacy crawler executables with case-insensitive Windows `.exe` suffixes during discovery. Thanks @SebTardif.
 
 - Build and validate with Go 1.27.5 to resolve four reachable standard-library vulnerabilities; refresh supporting Go dependencies while retaining the Go 1.27.0 minimum and SQLite's libc version. Thanks @dependabot.

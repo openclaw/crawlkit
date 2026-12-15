@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -481,11 +482,13 @@ func output(ctx context.Context, dir, git string, args ...string) (string, error
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return redactGitURLs(string(out)), err
+		return redactGitURLs(string(out) + "\n" + stderr.String()), err
 	}
-	return string(out), err
+	return string(out), nil
 }
 
 var gitURLPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+`)

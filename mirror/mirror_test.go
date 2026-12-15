@@ -1273,3 +1273,27 @@ func TestCommitsChangingTreatsPathsLiterally(t *testing.T) {
 		})
 	}
 }
+
+func TestReadFileAtWithGitTracing(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{RepoPath: t.TempDir()}
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	const contents = "binary\x00archive\xff\n"
+	if err := os.WriteFile(filepath.Join(opts.RepoPath, "blob"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, opts, "archive: record blob"); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := ResolveCommit(ctx, opts, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_TRACE", "1")
+	body, gotCommit, err := ReadFileAt(ctx, opts, "HEAD", "blob")
+	if err != nil || gotCommit != commit || string(body) != contents {
+		t.Fatalf("read at HEAD = %q, %q, %v", body, gotCommit, err)
+	}
+}
