@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore attachments whose destination name occupies the filesystem’s full component length.
+
 - Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
 
 - Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten. Restore also rejects ambiguous Win32 path components before creating them.

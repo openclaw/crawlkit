@@ -492,7 +492,13 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	if err != nil {
 		return false, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-")
+	// Keep the stage short even when the destination occupies a full name.
+	// Use a different leading dot count so the stage cannot be the destination.
+	pattern := "..r-"
+	if strings.HasPrefix(filepath.Base(target), "..") {
+		pattern = ".r-"
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), pattern)
 	if err != nil {
 		return false, err
 	}
