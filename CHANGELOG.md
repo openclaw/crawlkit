@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component.
+
 - Refresh row counts and table names when a backup reuses a verified encrypted shard.
 
 - Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
