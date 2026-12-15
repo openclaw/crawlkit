@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the record directory when the reserved attachment directory links to one of its ancestors.
+
 - Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.
 
 - Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
