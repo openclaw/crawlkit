@@ -726,3 +726,49 @@ func TestCancellationDuringPersistenceBoundsRunShutdown(t *testing.T) {
 		}
 	}
 }
+
+type queueScopeKey struct{}
+
+type scopeQueue struct {
+	budgetQueue
+	cancel  context.CancelFunc
+	scopes  []any
+	bounded []bool
+}
+
+func (q *scopeQueue) Complete(context.Context, Job[string], string, time.Time) (bool, error) {
+	return false, errors.New("fixture write failed")
+}
+
+func (q *scopeQueue) Release(ctx context.Context, _ Job[string], _ time.Time) (bool, error) {
+	q.scopes = append(q.scopes, ctx.Value(queueScopeKey{}))
+	_, deadline := ctx.Deadline()
+	q.bounded = append(q.bounded, deadline && ctx.Err() == nil)
+	q.cancel()
+	return true, nil
+}
+
+func TestReleasePreservesQueueScopeAcrossCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), queueScopeKey{}, "documents"))
+	defer cancel()
+	q := &scopeQueue{cancel: cancel}
+	opts := fastOpts()
+	opts.BatchSize, opts.Concurrency = 2, 1
+	r, err := New[string, string](q, upper, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The first release follows a failed completion. It cancels the run, so
+	// the remaining claim goes through the shared batch cleanup context.
+	if len(q.scopes) != 2 {
+		t.Fatalf("got %d releases, want 2", len(q.scopes))
+	}
+	for i, scope := range q.scopes {
+		if scope != "documents" || !q.bounded[i] {
+			t.Errorf("release %d: scope %v, live deadline %t", i, scope, q.bounded[i])
+		}
+	}
+}

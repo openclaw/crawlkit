@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve queue context values while releasing worker claims after persistence failures or cancellation.
+
 - Retry a typed-nil worker failure as an unclassified handler error.
 
 - Keep finite cosine scores in range and return an exact unit score when searching for the query vector itself.

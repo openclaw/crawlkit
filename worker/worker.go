@@ -248,7 +248,7 @@ func (r *Runner[P, R]) loop(ctx context.Context) {
 		}
 		if len(jobs) > r.opts.BatchSize { // A broken adapter must not bypass the bound.
 			r.problem("queue_batch_limit_exceeded")
-			r.releaseBatch(jobs)
+			r.releaseBatch(ctx, jobs)
 			if !r.wait(ctx, r.opts.PollEvery, false) {
 				return
 			}
@@ -262,7 +262,7 @@ func (r *Runner[P, R]) loop(ctx context.Context) {
 		}
 		if !valid {
 			r.problem("queue_invalid_claim")
-			r.releaseBatch(jobs)
+			r.releaseBatch(ctx, jobs)
 			if !r.wait(ctx, r.opts.PollEvery, false) {
 				return
 			}
@@ -291,7 +291,7 @@ func (r *Runner[P, R]) process(ctx context.Context, jobs []Job[P]) {
 	}
 	cancel()
 	if ctx.Err() != nil {
-		r.releaseBatch(jobs)
+		r.releaseBatch(ctx, jobs)
 		return
 	}
 	if err == nil && len(results) != len(jobs) {
@@ -303,7 +303,7 @@ func (r *Runner[P, R]) process(ctx context.Context, jobs []Job[P]) {
 	}
 	for i, job := range jobs {
 		if ctx.Err() != nil {
-			r.releaseBatch(jobs[i:])
+			r.releaseBatch(ctx, jobs[i:])
 			return
 		}
 		call, cancel := context.WithTimeout(ctx, r.opts.StoreTimeout)
@@ -312,10 +312,10 @@ func (r *Runner[P, R]) process(ctx context.Context, jobs []Job[P]) {
 		if err != nil {
 			r.problem("queue_complete_failed")
 			if ctx.Err() != nil {
-				r.releaseBatch(jobs[i:])
+				r.releaseBatch(ctx, jobs[i:])
 				return
 			}
-			r.release(job)
+			r.releaseBatch(ctx, jobs[i:i+1])
 			continue
 		}
 		r.mu.Lock()
@@ -356,7 +356,7 @@ func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 	r.problem(code)
 	for i, job := range jobs {
 		if ctx.Err() != nil {
-			r.releaseBatch(jobs[i:])
+			r.releaseBatch(ctx, jobs[i:])
 			return
 		}
 		delay := r.backoff(job.Attempts)
@@ -380,10 +380,10 @@ func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 		if err != nil {
 			r.problem("queue_retry_failed")
 			if ctx.Err() != nil {
-				r.releaseBatch(jobs[i:])
+				r.releaseBatch(ctx, jobs[i:])
 				return
 			}
-			r.release(job)
+			r.releaseBatch(ctx, jobs[i:i+1])
 			continue
 		}
 		r.mu.Lock()
@@ -418,8 +418,8 @@ func (r *Runner[P, R]) backoff(attempt int) time.Duration {
 // Cancellation gets one bounded cleanup budget for the batch. If storage is
 // unavailable, remaining claims are recovered by lease expiry rather than
 // delaying process shutdown by one timeout per job.
-func (r *Runner[P, R]) releaseBatch(jobs []Job[P]) {
-	ctx, cancel := context.WithTimeout(context.Background(), r.opts.StoreTimeout)
+func (r *Runner[P, R]) releaseBatch(parent context.Context, jobs []Job[P]) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), r.opts.StoreTimeout)
 	defer cancel()
 	for _, job := range jobs {
 		if ctx.Err() != nil {
@@ -431,13 +431,6 @@ func (r *Runner[P, R]) releaseBatch(jobs []Job[P]) {
 	}
 }
 
-func (r *Runner[P, R]) release(job Job[P]) {
-	ctx, cancel := context.WithTimeout(context.Background(), r.opts.StoreTimeout)
-	defer cancel()
-	if _, err := r.queue.Release(ctx, job, time.Now().UTC()); err != nil {
-		r.problem("queue_release_failed")
-	}
-}
 func (r *Runner[P, R]) problem(code string) {
 	r.mu.Lock()
 	r.status.LastError = code
