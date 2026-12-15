@@ -299,6 +299,10 @@ func LoadTOML(path string, dst any) error {
 }
 
 func WriteTOML(path string, src any, perm os.FileMode) error {
+	data, err := toml.Marshal(src)
+	if err != nil {
+		return fmt.Errorf("marshal toml: %w", err)
+	}
 	resolved := ExpandHome(path)
 	dir, _ := filepath.Split(resolved)
 	if dir == "" {
@@ -306,10 +310,6 @@ func WriteTOML(path string, src any, perm os.FileMode) error {
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
-	}
-	data, err := toml.Marshal(src)
-	if err != nil {
-		return fmt.Errorf("marshal toml: %w", err)
 	}
 	if perm == 0 {
 		perm = 0o600

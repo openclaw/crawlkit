@@ -646,3 +646,14 @@ func TestDerivedPathsKeepBaseDirectoryIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteTOMLDoesNotCreateDirectoryOnMarshalFailure(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "unused")
+	err := WriteTOML(filepath.Join(dir, "config.toml"), map[string]any{"unsupported": make(chan int)}, 0)
+	if err == nil {
+		t.Fatal("expected marshal failure")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("parent directory after marshal failure: %v", err)
+	}
+}

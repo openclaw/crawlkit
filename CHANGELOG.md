@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Leave a missing config directory untouched when its TOML values cannot be encoded.
+
 - Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
 
 - Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.
