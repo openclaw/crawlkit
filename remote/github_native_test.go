@@ -177,3 +177,60 @@ func TestGitHubNativeSeedRemainsV1Only(t *testing.T) {
 		}
 	}
 }
+
+func FuzzGitHubNativeAnchorCanonicalToken(f *testing.F) {
+	for _, version := range []string{GitHubNativeV1, GitHubNativeV2} {
+		anchor := githubNativeFixture(version)
+		token, err := EncodeGitHubNativeAnchor(anchor)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(token)
+		f.Add(strings.Replace(token, ":1:", ":01:", 1))
+		f.Add(token + ":")
+	}
+	f.Add("")
+	f.Fuzz(func(t *testing.T, token string) {
+		anchor, err := ParseGitHubNativeAnchor(token)
+		if err != nil {
+			if !errors.Is(err, ErrGitHubNativeAnchor) || anchor != (GitHubNativeAnchor{}) {
+				t.Fatal("parse error returned a partial anchor or the wrong error")
+			}
+			return
+		}
+		got, err := EncodeGitHubNativeAnchor(anchor)
+		if err != nil || got != token {
+			t.Fatalf("accepted token changed on encoding: %q, %v", got, err)
+		}
+	})
+}
+
+func FuzzGitHubNativeAnchorFields(f *testing.F) {
+	f.Add(false, int64(1), int64(1), int64(0), int64(0))
+	f.Add(true, int64(math.MaxInt64), int64(math.MaxInt64), int64(math.MaxInt64), int64(math.MaxInt64))
+	f.Add(true, int64(1), int64(1), int64(1), int64(2))
+	f.Add(false, int64(math.MinInt64), int64(0), int64(-1), int64(0))
+	f.Fuzz(func(t *testing.T, v2 bool, generation, cookie, sequence, pruned int64) {
+		version := GitHubNativeV1
+		if v2 {
+			version = GitHubNativeV2
+		}
+		anchor := githubNativeFixture(version)
+		anchor.Generation, anchor.SchemaCookie = generation, cookie
+		anchor.Sequence, anchor.PrunedThrough = sequence, pruned
+		token, err := EncodeGitHubNativeAnchor(anchor)
+		if generation <= 0 || cookie <= 0 || sequence < 0 || pruned < 0 || pruned > sequence {
+			if !errors.Is(err, ErrGitHubNativeAnchor) || token != "" {
+				t.Fatal("invalid numeric fields produced a token or the wrong error")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ParseGitHubNativeAnchor(token)
+		if err != nil || got != anchor {
+			t.Fatalf("encoded anchor changed on parsing: %+v, %v", got, err)
+		}
+	})
+}
