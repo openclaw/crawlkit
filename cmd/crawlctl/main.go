@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openclaw/crawlkit/scheduler"
 )
@@ -312,11 +313,21 @@ func (a *app) runStatus(args []string) error {
 func latestRecordsForJobs(history []scheduler.RunRecord) map[string]scheduler.RunRecord {
 	latest := make(map[string]scheduler.RunRecord)
 	for _, record := range history {
-		if previous, found := latest[record.Job]; !found || record.FinishedAt >= previous.FinishedAt {
+		if previous, found := latest[record.Job]; !found || finishedAtOrAfter(record.FinishedAt, previous.FinishedAt) {
 			latest[record.Job] = record
 		}
 	}
 	return latest
+}
+
+func finishedAtOrAfter(current, previous string) bool {
+	a, errA := time.Parse(time.RFC3339Nano, current)
+	b, errB := time.Parse(time.RFC3339Nano, previous)
+	if errA != nil || errB != nil {
+		// Prefer any dated record. Preserve the historical ordering for two undated records.
+		return errB != nil && (errA == nil || current >= previous)
+	}
+	return !a.Before(b)
 }
 
 func (a *app) runLogs(args []string) error {
