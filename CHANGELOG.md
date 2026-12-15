@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reuse each encrypted backup shard once when multiple inputs share a logical path, including on hybrid backup refresh.
+- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names.
 
 - Keep newly generated backup identities readable by their owner under restrictive umasks.
 
