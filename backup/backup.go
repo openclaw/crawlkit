@@ -739,7 +739,7 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 			return err
 		}
 		if d.IsDir() {
-			if reserved != nil && path != root {
+			if reserved != nil {
 				info, err := d.Info()
 				if err != nil {
 					return err
