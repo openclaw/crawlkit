@@ -21,6 +21,7 @@ import (
 type SidecarTreeOptions struct {
 	SourceDir string
 	RootDir   string
+	// TargetDir is a lexically normalized path relative to the pack root.
 	TargetDir string
 	Kind      string
 	Include   func(relativePath string) bool
