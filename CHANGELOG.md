@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve scheduler finish-time precision so automatic jobs wait their full interval. Use elapsed time for reported durations when the system clock changes.
+
 - Select the latest job status by finish time across fractional seconds and UTC offsets.
 
 - Report errors closing the compressed SQLite bundle before hashing or returning staged parts.

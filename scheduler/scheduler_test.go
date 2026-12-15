@@ -592,3 +592,39 @@ func TestRunKeepsJobAndRepoHistoryDistinct(t *testing.T) {
 		}
 	}
 }
+
+func TestRunRespectsSubsecondFinishTime(t *testing.T) {
+	paths, err := DefaultPaths(filepath.Join(t.TempDir(), "crawlctl.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Jobs["sync"] = Job{Enabled: true, Every: "1m", Command: []string{exe, "-test.run=^$"}}
+	start := time.Date(2026, 5, 22, 12, 0, 0, 900000001, time.FixedZone("local", 3600))
+	for _, step := range []struct {
+		elapsed time.Duration
+		want    int
+	}{{0, 1}, {time.Minute - time.Nanosecond, 0}, {time.Minute, 1}} {
+		now := start.Add(step.elapsed)
+		records, err := Run(t.Context(), RunOptions{Config: cfg, Paths: paths, Now: func() time.Time { return now }})
+		if err != nil || len(records) != step.want {
+			t.Fatalf("elapsed %s: records %v, error %v", step.elapsed, records, err)
+		}
+		if len(records) > 0 && (records[0].Status != "success" || records[0].FinishedAt != now.UTC().Format(time.RFC3339Nano)) {
+			t.Fatalf("unexpected record %+v", records[0])
+		}
+	}
+}
+
+func TestFinishRecordHandlesBackwardWallClock(t *testing.T) {
+	start := time.Unix(1234, 0)
+	finish := start.Add(-time.Second)
+	record := finishRecord(func() time.Time { return finish }, RunRecord{}, start)
+	if record.DurationMs != 0 || record.FinishedAt != finish.UTC().Format(time.RFC3339Nano) {
+		t.Fatalf("record = %+v", record)
+	}
+}
