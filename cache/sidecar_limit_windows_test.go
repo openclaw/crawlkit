@@ -72,12 +72,26 @@ func TestSQLiteCapturesWindowsMaximumMainName(t *testing.T) {
 	source := filepath.Join(dir, name)
 	writeFile(t, source, "data")
 	testfs.DenyListing(t, dir)
-	got, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: target})
-	if err != nil {
-		t.Fatal(err)
+	targetFile := filepath.Join(target, name)
+	checkCapture := func(want string) {
+		t.Helper()
+		got, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Files) != 1 || got.Files[0] != targetFile || got.SizeBytes != int64(len(want)) {
+			t.Fatalf("capture = %#v, want only %q with %d bytes", got, targetFile, len(want))
+		}
+		content, err := os.ReadFile(targetFile)
+		if err != nil || string(content) != want {
+			t.Fatalf("published content = %q, error = %v, want %q", content, err, want)
+		}
+		entries, err := os.ReadDir(target)
+		if err != nil || len(entries) != 1 || entries[0].Name() != name {
+			t.Fatalf("destination entries = %v, error = %v", entries, err)
+		}
 	}
-	content, err := os.ReadFile(filepath.Join(target, name))
-	if err != nil || string(content) != "data" || len(got.Files) != 1 || got.Files[0] != filepath.Join(target, name) {
-		t.Fatalf("capture = %#v, content = %q, error = %v", got, content, err)
-	}
+	checkCapture("data")
+	writeFile(t, source, "replacement")
+	checkCapture("replacement")
 }
