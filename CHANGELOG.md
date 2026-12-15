@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject backup names and manifest fields that JSON would change during encoding, preserving existing archives on invalid UTF-8 input.
+
 - Reject shard paths containing NUL during backup preflight, before any earlier attachment is restored.
 
 - Reject a nonregular backup manifest before reading it during refresh or manual pruning.

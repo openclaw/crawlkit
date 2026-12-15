@@ -688,3 +688,60 @@ func TestCleanupLeavesDirectoriesAtObsoleteObjectNames(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestRejectsLossyText(t *testing.T) {
+	cfg := publicationConfig(t)
+	good := Manifest{Format: FormatVersion, Encrypted: true, Counts: map[string]int{"valid": 1, "�": 3}}
+	if err := WriteManifest(cfg.Repo, good); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := ReadManifest(cfg.Repo); err != nil || !reflect.DeepEqual(m.Counts, good.Counts) {
+		t.Fatalf("valid replacement character did not round-trip: %+v, %v", m.Counts, err)
+	}
+	before := publishedFiles(t, cfg.Repo)
+	bad := string([]byte{0xff})
+	cases := map[string]func(*Manifest){
+		"recipient":  func(m *Manifest) { m.Recipients = []string{bad} },
+		"count key":  func(m *Manifest) { m.Counts = map[string]int{bad: 1, "�": 2} },
+		"table":      func(m *Manifest) { m.Shards = []ShardEntry{{Table: bad}} },
+		"shard path": func(m *Manifest) { m.Shards = []ShardEntry{{Path: "data/" + bad + ".age"}} },
+		"digest":     func(m *Manifest) { m.Shards = []ShardEntry{{SHA256: bad}} },
+		"file path":  func(m *Manifest) { m.Files = []FileEntry{{Shard: "data/" + bad + ".age"}} },
+	}
+	for label, mutate := range cases {
+		m := good
+		mutate(&m)
+		if err := WriteManifest(cfg.Repo, m); err == nil {
+			t.Errorf("published an unrepresentable %s", label)
+		}
+	}
+	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
+		t.Fatal("failed writes replaced the previous manifest")
+	}
+}
+
+func TestRecordWriterRejectsLossyNames(t *testing.T) {
+	cfg := publicationConfig(t)
+	shard := Shard{Table: "t", Path: "data/t.age", Rows: []string{"one"}}
+	first, err := WriteSnapshot(t.Context(), cfg, []Shard{shard}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := publishedFiles(t, cfg.Repo)
+	bad := string([]byte{0xff})
+	for _, update := range []func(*Shard){
+		func(s *Shard) { s.Table = bad }, func(s *Shard) { s.CountKey = bad }, func(s *Shard) { s.Path = "data/" + bad + ".age" },
+	} {
+		next := shard
+		update(&next)
+		if _, err := WriteSnapshot(t.Context(), cfg, []Shard{next}, first); err == nil {
+			t.Errorf("published a lossy shard descriptor")
+		}
+	}
+	if _, err := WriteShard(cfg, Manifest{}, bad, shard.Path, []byte("body"), 1, false); err == nil {
+		t.Error("standalone writer accepted an unrepresentable table")
+	}
+	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
+		t.Fatal("failed writes changed the previous archive")
+	}
+}

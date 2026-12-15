@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
 	"github.com/openclaw/crawlkit/internal/pathjoin"
@@ -95,6 +96,9 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	}
 	format, _ := FormatForProfile(cfg.CryptoProfile)
 	for _, shard := range shards {
+		if !utf8.ValidString(shard.Table) || !utf8.ValidString(shard.CountKey) {
+			return Manifest{}, fmt.Errorf("backup table and count key must be valid UTF-8")
+		}
 		cleanPath, err := cleanShardPath(shard.Path)
 		if err != nil {
 			return Manifest{}, err
@@ -258,6 +262,9 @@ func readSnapshotProfile(profile CryptoProfile, manifest Manifest, load func(Sha
 }
 
 func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool) (ShardEntry, error) {
+	if !utf8.ValidString(table) {
+		return ShardEntry{}, fmt.Errorf("backup table must be valid UTF-8")
+	}
 	if err := ValidateWriteProfile(cfg); err != nil {
 		return ShardEntry{}, err
 	}
@@ -395,7 +402,7 @@ func ResolveShardPath(repo, rel string) (string, error) {
 }
 
 func cleanShardPath(rel string) (string, error) {
-	if strings.ContainsAny(rel, "\\\x00") {
+	if !utf8.ValidString(rel) || strings.ContainsAny(rel, "\\\x00") {
 		return "", fmt.Errorf("invalid backup shard path: %s", rel)
 	}
 	clean := path.Clean(strings.TrimSpace(rel))
@@ -510,6 +517,32 @@ func makeArchiveDir(dir string, mode os.FileMode) (string, error) {
 	return pathjoin.ResolveDir(dir)
 }
 
+// encoding/json replaces malformed bytes with U+FFFD. Check identities
+// before encoding so entries and map keys round-trip without collisions.
+func (m Manifest) validText() bool {
+	for _, r := range m.Recipients {
+		if !utf8.ValidString(r) {
+			return false
+		}
+	}
+	for k := range m.Counts {
+		if !utf8.ValidString(k) {
+			return false
+		}
+	}
+	for _, s := range m.Shards {
+		if !utf8.ValidString(s.Table) || !utf8.ValidString(s.Path) || !utf8.ValidString(s.SHA256) {
+			return false
+		}
+	}
+	for _, f := range m.Files {
+		if !utf8.ValidString(f.Shard) {
+			return false
+		}
+	}
+	return utf8.ValidString(string(m.CryptoProfile))
+}
+
 func writeManifest(ctx context.Context, repo string, manifest Manifest) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -518,6 +551,9 @@ func writeManifest(ctx context.Context, repo string, manifest Manifest) error {
 		if err := ValidateManifestProfile(manifest.CryptoProfile, manifest); err != nil {
 			return err
 		}
+	}
+	if !manifest.validText() {
+		return fmt.Errorf("backup manifest text must be valid UTF-8")
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
