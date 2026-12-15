@@ -585,6 +585,54 @@ func TestRefreshReordersOverlappingLogicalAndPhysicalPaths(t *testing.T) {
 	}
 }
 
+func TestRefreshPreservesDirectoriesInPlaceOfCiphertext(t *testing.T) {
+	for _, nonempty := range []bool{false, true} {
+		name := "empty"
+		if nonempty {
+			name = "nonempty"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := publicationConfig(t)
+			input := []Shard{{Table: "items", Path: "data/items.age", Rows: []int{7}}}
+			before, err := WriteSnapshot(t.Context(), cfg, input, Manifest{})
+			profileOK(t, err)
+			path := filepath.Join(cfg.Repo, before.Shards[0].Path)
+			profileOK(t, os.Remove(path))
+			profileOK(t, os.Mkdir(path, 0o700))
+			if nonempty {
+				profileOK(t, os.WriteFile(filepath.Join(path, "keep"), []byte("keep"), 0o600))
+			}
+			original, err := os.Stat(path)
+			profileOK(t, err)
+
+			next, err := WriteSnapshot(t.Context(), cfg, input, before)
+			profileOK(t, err)
+			persisted, err := ReadManifest(cfg.Repo)
+			profileOK(t, err)
+			if !reflect.DeepEqual(next, persisted) || len(next.Shards) != 1 || next.Shards[0].Path == before.Shards[0].Path {
+				t.Fatal("repair did not publish a fresh record")
+			}
+			rows, err := ReadSnapshot(cfg, persisted)
+			profileOK(t, err)
+			if len(rows) != 1 || string(rows[0].Plaintext) != "7\n" {
+				t.Fatal("repaired record did not reopen")
+			}
+			kept, err := os.Stat(path)
+			profileOK(t, err)
+			if !kept.IsDir() || !os.SameFile(kept, original) {
+				t.Fatal("cleanup replaced the pre-existing directory")
+			}
+			if nonempty {
+				body, err := os.ReadFile(filepath.Join(path, "keep"))
+				profileOK(t, err)
+				if string(body) != "keep" {
+					t.Fatal("cleanup changed unrelated directory contents")
+				}
+			}
+		})
+	}
+}
+
 func TestCleanupLeavesDirectoriesAtObsoleteObjectNames(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "data")
