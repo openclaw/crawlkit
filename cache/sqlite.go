@@ -89,6 +89,9 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
 	}
+	if err := checkSQLiteBundleNames(source, destination, name); err != nil {
+		return SQLiteSnapshot{}, err
+	}
 	stage, err := os.MkdirTemp(destination, ".sqlite-snapshot-")
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot staging dir: %w", err)
@@ -131,6 +134,30 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 		return result, fmt.Errorf("sqlite snapshot committed; staging cleanup failed: %w", err)
 	}
 	return result, nil
+}
+
+// A main file must not be installed over (or removed as) a sidecar of
+// the other bundle. Reserve even absent input sidecars for their database.
+func checkSQLiteBundleNames(source, destination, name string) error {
+	parent, leaf := filepath.Split(source)
+	if leaf != name+"-wal" && leaf != name+"-shm" && name != leaf+"-wal" && name != leaf+"-shm" {
+		return nil
+	}
+	if parent == "" {
+		parent = "."
+	}
+	from, err := os.Stat(parent)
+	if err != nil {
+		return fmt.Errorf("stat sqlite source directory: %w", err)
+	}
+	to, err := os.Stat(destination)
+	if err != nil {
+		return fmt.Errorf("stat sqlite destination directory: %w", err)
+	}
+	if os.SameFile(from, to) {
+		return fmt.Errorf("sqlite snapshot source %q and destination %q have overlapping bundle names", source, pathjoin.Under(destination, name))
+	}
+	return nil
 }
 
 func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {

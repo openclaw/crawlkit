@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory.
+
 - Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. With an unreadable destination directory, use the stored name on macOS and report any unavailable spelling during recovery.
 
 - Keep cache directories usable when a parent permits traversal but restricts metadata lookups.
