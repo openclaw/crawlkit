@@ -884,3 +884,35 @@ func TestResolveDriveRelativeDatabasePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCreatesRelativeDanglingDatabaseTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink fixture")
+	}
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("archives", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("archives/new.db", "db"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	st, err := Open(ctx, Options{Path: "db", SchemaVersion: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := OpenReadOnly(ctx, "archives/new.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if got, err := ro.SchemaVersion(ctx); err != nil || got != 7 {
+		t.Fatalf("target schema version = %d, %v", got, err)
+	}
+	if target, err := os.Readlink("db"); err != nil || target != "archives/new.db" {
+		t.Fatalf("database link changed: %q, %v", target, err)
+	}
+}

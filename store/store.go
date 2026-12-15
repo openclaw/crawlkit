@@ -346,14 +346,14 @@ func ensureDBFile(path string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("stat sqlite db: %w", err)
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil && !errors.Is(err, os.ErrExist) {
+	// A dangling final symlink names the database to create. O_CREATE without
+	// O_TRUNC also preserves a file another opener creates after Stat.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
 		return fmt.Errorf("create sqlite db: %w", err)
 	}
-	if file != nil {
-		if err := file.Close(); err != nil {
-			return fmt.Errorf("close sqlite db: %w", err)
-		}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close sqlite db: %w", err)
 	}
 	return nil
 }
