@@ -1,4 +1,4 @@
-package cache
+package pathjoin
 
 import (
 	"encoding/binary"
@@ -9,9 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// StoredEntryName queries the filesystem for the spelling of a leaf.
 // Darwin can report a directory entry's stored name without reading the
 // parent directory. Ask about the link itself, including for dangling links.
-func storedEntryName(path string) (string, bool) {
+func StoredEntryName(path string) (string, bool) {
 	p, err := unix.BytePtrFromString(path)
 	if err != nil {
 		return "", false

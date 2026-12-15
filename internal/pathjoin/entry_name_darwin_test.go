@@ -1,4 +1,4 @@
-package cache
+package pathjoin
 
 import (
 	"os"
@@ -10,7 +10,9 @@ import (
 func TestStoredEntryNameWithoutDirectoryRead(t *testing.T) {
 	dir := t.TempDir()
 	old := filepath.Join(dir, "Archive")
-	writeFile(t, old, "old")
+	if err := os.WriteFile(old, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Link(old, filepath.Join(dir, "Alternative")); err != nil {
 		t.Skipf("hard links unavailable: %v", err)
 	}
@@ -26,7 +28,7 @@ func TestStoredEntryNameWithoutDirectoryRead(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(dir, strings.ToLower(name))); err == nil {
 			path = filepath.Join(dir, strings.ToLower(name))
 		}
-		if stored, ok := storedEntryName(path); !ok || stored != name {
+		if stored, ok := StoredEntryName(path); !ok || stored != name {
 			t.Errorf("stored name for %q = %q, %t", name, stored, ok)
 		}
 	}
