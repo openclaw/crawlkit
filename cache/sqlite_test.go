@@ -419,3 +419,43 @@ func TestSQLiteModifiedAfterRejectsWindowsAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotSQLiteUsesSelectedDirectory(t *testing.T) {
+	spelled, selected, neighbor := cacheDirectoryThroughParent(t)
+	source := filepath.Join(t.TempDir(), "source.db")
+	writeFile(t, source, "main")
+	writeFile(t, source+"-wal", "wal")
+	writeFile(t, filepath.Join(selected, "copy.db-shm"), "previous")
+	writeFile(t, filepath.Join(neighbor, "copy.db-shm"), "neighbor")
+	snap, err := SnapshotSQLite(SQLiteSnapshotOptions{
+		SourcePath: source, Name: "copy.db", DestinationDir: spelled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Files) != 2 || snap.Files[0] != snap.Path || snap.Files[1] != snap.Path+"-wal" {
+		t.Fatalf("returned files = %v, main = %s", snap.Files, snap.Path)
+	}
+	for i, suffix := range []string{"", "-wal"} {
+		want := filepath.Join(selected, "copy.db"+suffix)
+		actual, err := os.Stat(snap.Files[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(want)
+		if err != nil || !os.SameFile(info, actual) {
+			t.Fatalf("returned %s outside selected directory: %v", snap.Files[i], err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(selected, "copy.db-shm")); !os.IsNotExist(err) {
+		t.Fatalf("stale sidecar in selected directory: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(neighbor, "copy.db-shm"))
+	if err != nil || string(data) != "neighbor" {
+		t.Fatalf("neighbor sidecar changed: %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(neighbor)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected neighbor entries: %v, %v", entries, err)
+	}
+}
