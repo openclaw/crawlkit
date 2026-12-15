@@ -115,11 +115,11 @@ func (s *ScopedStore) Set(ctx context.Context, scope, cursor string) error {
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s)
-select ?, ?, ? where 1%s
+%s
 on conflict(%s) do update set
   %s = excluded.%s,
   %s = excluded.%s
-`, quote(m.Table), quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), s.declared, quote(m.Scope), quote(m.Cursor), quote(m.Cursor), quote(m.UpdatedAt), quote(m.UpdatedAt))
+`, quote(m.Table), quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), mappedValues("?, ?, ?", s.declared), quote(m.Scope), quote(m.Cursor), quote(m.Cursor), quote(m.UpdatedAt), quote(m.UpdatedAt))
 	_, err := s.db.ExecContext(ctx, query, scope, cursor, updatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("set scoped sync state: %w", err)
@@ -181,11 +181,11 @@ func (s *CursorStore) Set(ctx context.Context, source, entityType, entityID, cur
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s, %s, %s)
-select ?, ?, ?, ?, ? where 1%s
+%s
 on conflict(%s, %s, %s) do update set
   %s = excluded.%s,
   %s = excluded.%s
-`, quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), s.declared, quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.Cursor), quote(m.SyncedAt), quote(m.SyncedAt))
+`, quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), mappedValues("?, ?, ?, ?, ?", s.declared), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.Cursor), quote(m.SyncedAt), quote(m.SyncedAt))
 	_, err := s.db.ExecContext(ctx, query, source, entityType, entityID, cursor, syncedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("set cursor sync state: %w", err)
@@ -265,6 +265,13 @@ func validateIdentifiers(values ...string) error {
 		columns[key] = true
 	}
 	return nil
+}
+
+func mappedValues(params, declared string) string {
+	if declared == "" {
+		return "values (" + params + ")"
+	}
+	return "select " + params + " where 1" + declared
 }
 
 // SQLite accepts hidden rowid aliases as ordinary SELECT and INSERT targets.
