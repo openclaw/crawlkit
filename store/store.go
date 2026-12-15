@@ -482,6 +482,11 @@ func createDBTarget(path string, publish func(string, string) (consumed bool, er
 			if err != nil {
 				return fmt.Errorf("resolve sqlite target: %w", err)
 			}
+			// Readlink may strip the Windows extended-path prefix. Check the
+			// new spelling before creation can normalize it onto a neighbor.
+			if err := validatePath(target); err != nil {
+				return err
+			}
 			if filepath.IsAbs(target) {
 				path = target
 			} else {
