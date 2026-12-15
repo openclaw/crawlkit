@@ -571,11 +571,3 @@ func itemStableKey(item Item) string {
 		strings.TrimSpace(item.UpdatedAt),
 	}, "\x00")
 }
-
-func itemSignature(items []Item) string {
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		parts = append(parts, itemStableKey(item)+"\x00"+strings.TrimSpace(item.Title)+"\x00"+strings.TrimSpace(item.UpdatedAt)+"\x00"+strings.TrimSpace(item.CreatedAt))
-	}
-	return strings.Join(parts, "\x1f")
-}

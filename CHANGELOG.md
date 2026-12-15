@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
+
 - Preserve owner access to stable cache copies when the process umask masks owner permissions.
 
 - Identify the last file that changed when a stable multi-file cache copy exhausts its retries.

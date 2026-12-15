@@ -11,6 +11,25 @@ import (
 	"unicode/utf8"
 )
 
+// Keep displayed rows independent of slices and maps reused by a refresh source.
+func cloneItems(items []Item) []Item {
+	out := slices.Clone(items)
+	for i := range out {
+		out[i].Tags = slices.Clone(out[i].Tags)
+		out[i].Fields = maps.Clone(out[i].Fields)
+	}
+	return out
+}
+
+func equalItems(a, b Item) bool {
+	return a.Title == b.Title && a.Subtitle == b.Subtitle && a.Text == b.Text &&
+		a.Detail == b.Detail && a.Depth == b.Depth && a.Source == b.Source &&
+		a.Kind == b.Kind && a.ID == b.ID && a.ParentID == b.ParentID &&
+		a.Scope == b.Scope && a.Container == b.Container && a.Author == b.Author &&
+		a.URL == b.URL && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt &&
+		slices.Equal(a.Tags, b.Tags) && maps.Equal(a.Fields, b.Fields)
+}
+
 func rowItemsForLayout(rows []Row, layout LayoutPreset) []Item {
 	items := make([]Item, 0, len(rows))
 	for _, row := range rows {

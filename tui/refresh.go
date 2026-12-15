@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ func (m *model) startRefresh(manual bool) tea.Cmd {
 	refresh := m.refresh
 	return func() tea.Msg {
 		items, err := refresh(ctx)
+		if err == nil {
+			items = cloneItems(items)
+		}
 		return refreshResultMsg{items: items, err: err, manual: manual}
 	}
 }
@@ -64,24 +68,22 @@ func (m *model) finishRefresh(msg refreshResultMsg) {
 		m.status = "Refresh failed: " + msg.err.Error()
 		return
 	}
-	previousSignature := itemSignature(m.items)
-	previousKey := ""
-	if item, ok := m.selectedItem(); ok {
-		previousKey = itemStableKey(item)
-	}
-	m.items = append([]Item(nil), msg.items...)
-	m.applyFilter()
-	if previousKey != "" {
-		m.selectItemByStableKey(previousKey)
-	}
-	m.ensureVisible()
-	nextSignature := itemSignature(m.items)
-	if previousSignature == nextSignature {
+	if slices.EqualFunc(m.items, msg.items, equalItems) {
 		if msg.manual {
 			m.status = titleCase(m.refreshSourceLabel()) + " already current"
 		}
 		return
 	}
+	previousKey := ""
+	if item, ok := m.selectedItem(); ok {
+		previousKey = itemStableKey(item)
+	}
+	m.items = msg.items
+	m.applyFilter()
+	if previousKey != "" {
+		m.selectItemByStableKey(previousKey)
+	}
+	m.ensureVisible()
 	if msg.manual {
 		m.status = fmt.Sprintf("Refreshed %s: %d row(s)", m.refreshSourceLabel(), len(m.items))
 		return
