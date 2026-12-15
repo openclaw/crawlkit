@@ -258,13 +258,24 @@ func resolveDBPath(path string) (string, error) {
 	if err := validatePath(path); err != nil {
 		return "", err
 	}
-	if path == ":memory:" || strings.HasPrefix(path, "file:") || filepath.IsAbs(path) {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return path, nil
+	}
+	if _, leaf := filepath.Split(path); leaf == "" || leaf == "." || leaf == ".." {
+		return "", errors.New("sqlite filesystem path must end in a filename")
+	}
+	if filepath.IsAbs(path) {
 		return path, nil
 	}
 	if runtime.GOOS == "windows" {
 		return filepath.Abs(path)
 	}
 	dir, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
+	}
+	// Getwd may return the logical PWD, which can be a retargetable alias.
+	dir, err = filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
 	}
