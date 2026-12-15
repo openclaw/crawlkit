@@ -6,11 +6,12 @@ import "strings"
 // the SQL ESCAPE character. Callers must add `ESCAPE '\'` to the expression.
 func EscapeLike(value string) string {
 	var escaped strings.Builder
-	for _, r := range value {
-		if r == '\\' || r == '%' || r == '_' {
-			escaped.WriteRune('\\')
+	for i := range len(value) {
+		b := value[i]
+		if b == '\\' || b == '%' || b == '_' {
+			escaped.WriteByte('\\')
 		}
-		escaped.WriteRune(r)
+		escaped.WriteByte(b)
 	}
 	return escaped.String()
 }

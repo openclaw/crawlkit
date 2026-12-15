@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
+
 - Recognize wrapped and joined pointer forms of output usage errors.
 
 - Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
