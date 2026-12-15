@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject a nonregular backup manifest before reading it during refresh or manual pruning.
+
 - Obsolete ciphertext names that have become directories survive cleanup.
 
 - Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names. Each candidate ciphertext is checked once per expected digest and length during a locked refresh.
