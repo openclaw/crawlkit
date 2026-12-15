@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
+
 - Report errors closing the compressed SQLite bundle before hashing or returning staged parts.
 
 - Keep staged SQLite bundles and their parts readable by the owner under restrictive process umasks.

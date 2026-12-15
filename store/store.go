@@ -335,6 +335,9 @@ func validatePath(path string) error {
 	if path == "" {
 		return errors.New("sqlite path is required")
 	}
+	if strings.IndexByte(path, 0) >= 0 {
+		return fmt.Errorf("sqlite path contains a NUL byte: %w", syscall.EINVAL)
+	}
 	if runtime.GOOS == "windows" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		if volume := filepath.VolumeName(path); len(volume) == 2 && volume[1] == ':' {
 			path = path[2:]
