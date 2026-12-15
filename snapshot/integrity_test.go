@@ -817,3 +817,72 @@ func TestGenericImportRetainsDistinctNonASCIIColumns(t *testing.T) {
 	}
 	assertIntegrityCount(t, db, `select count(*) from things where "Ä"='upper' and "ä"='lower'`, 1)
 }
+
+func TestImportRejectsAliasedTableNamesBeforeHooks(t *testing.T) {
+	for _, mode := range []string{"full", "replace", "merge", "skip"} {
+		for _, alias := range []string{"things", "THINGS"} {
+			t.Run(mode+"/"+alias, func(t *testing.T) {
+				root, manifest := integritySnapshot(t, []map[string]any{{"id": "one", "body": "new"}})
+				other := manifest.Tables[0]
+				other.Name = alias
+				manifest.Tables = append(manifest.Tables, other)
+				db := integrityDB(t)
+				called := false
+				err := runIntegrityImport(t, mode, manifest, ImportOptions{DB: db, RootDir: root, BeforeImport: func(context.Context, *sql.Tx) error { called = true; return nil }})
+				if err == nil || called {
+					t.Errorf("duplicate table %q: error=%v, hook called=%v", alias, err, called)
+				}
+				assertIntegrityCount(t, db, "select count(*) from things where id='old'", 1)
+			})
+		}
+	}
+}
+
+func TestImportCustomWritersCanDistinguishTableAliases(t *testing.T) {
+	for _, mode := range []string{"full", "replace", "merge"} {
+		t.Run(mode, func(t *testing.T) {
+			root, m := integritySnapshot(t, []map[string]any{{"id": "one", "body": "new"}})
+			other := m.Tables[0]
+			other.Name = "THINGS"
+			m.Tables = append(m.Tables, other)
+			db := integrityDB(t)
+			var names []string
+			err := runIntegrityImport(t, mode, m, ImportOptions{DB: db, RootDir: root,
+				DeleteTable: func(context.Context, *sql.Tx, string) error { return nil },
+				ImportRow: func(_ context.Context, _ *sql.Tx, name string, _ map[string]any) error {
+					names = append(names, name)
+					return nil
+				},
+			})
+			if err != nil || strings.Join(names, ",") != "things,THINGS" {
+				t.Fatalf("callback tables %v, err %v", names, err)
+			}
+		})
+	}
+}
+
+func TestCustomRowImportChecksOnlyGenericTableDeletes(t *testing.T) {
+	root, manifest := integritySnapshot(t, []map[string]any{{"id": "one", "body": "new"}})
+	upper := manifest.Tables[0]
+	upper.Name = "THINGS"
+	manifest.Tables = append(manifest.Tables, upper)
+	for _, mode := range []TableImportMode{TableImportReplace, TableImportFiles} {
+		t.Run(string(mode), func(t *testing.T) {
+			tbl := manifest.Tables[0]
+			plan := ImportPlan{Tables: []TableImportPlan{
+				{Table: tbl, Mode: mode, Files: tbl.FileManifests},
+				{Table: upper, Mode: TableImportSkip},
+			}}
+			db := integrityDB(t)
+			called := false
+			_, _, err := ImportIncremental(t.Context(), IncrementalImportOptions{
+				DB: db, RootDir: root, Current: manifest, Plan: plan,
+				ImportRow: func(context.Context, *sql.Tx, string, map[string]any) error { called = true; return nil },
+			})
+			if (err != nil) != (mode == TableImportReplace) || called != (mode == TableImportFiles) {
+				t.Fatalf("mode %s: row callback=%v, error=%v", mode, called, err)
+			}
+			assertIntegrityCount(t, db, "select count(*) from things where id='old'", 1)
+		})
+	}
+}
