@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
+
 - Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.
 
 - Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
