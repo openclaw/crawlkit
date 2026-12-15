@@ -396,8 +396,11 @@ parseArgs:
 		if record.LogPath != "" || record.Error == "" {
 			err := printTail(a.stdout, record.LogPath, tail)
 			// Older prelaunch failures recorded a path without creating the log.
-			if !errors.Is(err, os.ErrNotExist) || len(record.Command) != 0 || record.Error == "" {
+			if !errors.Is(err, os.ErrNotExist) || record.Error == "" {
 				return err
+			}
+			if len(record.Command) != 0 {
+				return errors.Join(err, errors.New(record.Error))
 			}
 		}
 		_, err := fmt.Fprintln(a.stdout, record.Error)
