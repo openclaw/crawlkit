@@ -353,9 +353,11 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 		return false, "", fmt.Errorf("create stable copy: %w", err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := out.Chmod(0o600); err != nil {
-			_ = out.Close()
-			return false, "", fmt.Errorf("chmod stable copy: %w", err)
+		if info, err := out.Stat(); err != nil || info.Mode().Perm() != 0o600 {
+			if err := out.Chmod(0o600); err != nil {
+				_ = out.Close()
+				return false, "", fmt.Errorf("chmod stable copy: %w", err)
+			}
 		}
 	}
 	// Copy at most the approved size plus one byte, so a source that keeps
