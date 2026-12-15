@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
+
 - Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
 
 - Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.

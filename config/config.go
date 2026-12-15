@@ -296,6 +296,10 @@ func WriteTOML(path string, src any, perm os.FileMode) error {
 		return fmt.Errorf("marshal toml: %w", err)
 	}
 	resolved := ExpandHome(path)
+	// Reject a known process file-size limit before discarding the old TOML.
+	if err := checkFileSizeLimit(len(data)); err != nil {
+		return &os.PathError{Op: "write", Path: resolved, Err: err}
+	}
 	dir, _ := filepath.Split(resolved)
 	if dir == "" {
 		dir = "."
