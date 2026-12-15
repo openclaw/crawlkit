@@ -3061,6 +3061,31 @@ func TestSQLiteBundleManifestSizeLimitsMatchAddressingMode(t *testing.T) {
 	}
 }
 
+func TestSQLiteBundleManifestNumberEncoding(t *testing.T) {
+	app, archive := "example", "archive"
+	for _, literal := range []json.Number{"", "0", "-0", "1.200", "1e+002", "+1", "01", "1.", "NaN"} {
+		manifest := testSQLiteBundleManifest(app, archive, "", 1)
+		manifest.Privacy["number"] = literal
+		want, encodeErr := json.Marshal(literal)
+		_, body, err := prepareSQLiteBundleManifest(app, archive, manifest)
+		if (err == nil) != (encodeErr == nil) {
+			t.Fatalf("literal %q: prepare = %v, json.Marshal = %v", literal, err, encodeErr)
+		}
+		if err != nil {
+			continue
+		}
+		var wire struct {
+			Privacy map[string]json.RawMessage
+		}
+		if err := json.Unmarshal(body, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if got := wire.Privacy["number"]; !bytes.Equal(got, want) {
+			t.Fatalf("literal %q encoded as %s, want %s", literal, got, want)
+		}
+	}
+}
+
 func TestSQLiteBundleManifestAllowsNestedSlicePrefixes(t *testing.T) {
 	app, archive := "example", "archive"
 	manifest := testSQLiteBundleManifest(app, archive, "", 1)
