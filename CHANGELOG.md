@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve transport and cancellation errors encountered while verifying the end of a preservation chunk.
+
 - Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.
 
 - Stop snapshot export before the next filter or row encoder when a filter cancels its context.

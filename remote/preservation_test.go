@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestPreservationContractAcceptsOptionalAdminRoutes(t *testing.T) {
@@ -390,5 +392,33 @@ func TestPreservationResumeReusesOnlyVerifiedChunks(t *testing.T) {
 				t.Fatalf("unsafe resume: err=%v puts=%d manifests=%d", err, puts, manifests)
 			}
 		})
+	}
+}
+
+func TestDownloadPreservationPropagatesTailError(t *testing.T) {
+	data := "abc"
+	hash := preservationDigest([]byte(data))
+	m := PreservationManifest{Version: 1, App: "gitcrawl", Archive: "example", Files: []PreservationFile{{
+		Path: "source", Size: 3, SHA256: hash, Chunks: []PreservationChunk{{Size: 3, SHA256: hash}},
+	}}}
+	body, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		var r io.Reader = bytes.NewReader(body)
+		if strings.HasSuffix(req.URL.Path, "/preservation-chunk") {
+			r = io.MultiReader(strings.NewReader(data), iotest.ErrReader(context.Canceled))
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(r)}, nil
+	})
+	c, err := NewClient(Options{Endpoint: "https://remote.test", TokenProvider: StaticToken("test"), HTTPClient: &http.Client{Transport: transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err = c.DownloadPreservationFile(t.Context(), m.App, m.Archive, preservationDigest(body), 0, &out)
+	if !errors.Is(err, context.Canceled) || out.String() != data {
+		t.Fatalf("download = %q, %v", out.String(), err)
 	}
 }
