@@ -92,17 +92,30 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
 	}
-	// Preserve the historical spelling only in the selected directory.
-	// A neighboring symlink could read the same bytes but unlink a different entry.
-	if clean := filepath.Join(opts.CacheDir, leaf); clean != target {
-		original, err := os.Stat(opts.CacheDir)
-		if alternate, altErr := os.Stat(filepath.Dir(clean)); err == nil && altErr == nil && os.SameFile(original, alternate) {
-			// The directory lookup alone can fit even when the full lookup
-			// exceeds the filesystem's pathname limit.
-			if _, err := os.Lstat(clean); err == nil {
-				target = clean
-			}
+	target = pathjoin.Under(reportedCaptureDir(opts.CacheDir, []string{leaf}), leaf)
+	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
+}
+
+// Preserve the historical spelling when it reaches every published entry
+// through the selected directory. A neighboring link can read the same bytes
+// but unlink a different entry, and a deep alias may only fit without cleaning.
+func reportedCaptureDir(dir string, names []string) string {
+	if !pathjoin.HasPOSIXParent(dir) {
+		return dir
+	}
+	clean := filepath.Clean(dir)
+	selected, err := os.Stat(dir)
+	if err != nil {
+		return dir
+	}
+	candidate, err := os.Stat(clean)
+	if err != nil || !os.SameFile(selected, candidate) {
+		return dir
+	}
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(clean, name)); err != nil {
+			return dir
 		}
 	}
-	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
+	return clean
 }

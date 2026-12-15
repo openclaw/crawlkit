@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stage SQLite copies through the selected directory spelling and return a path that can reopen every captured bundle member.
+
 - Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy. Report the stage path when failed-capture cleanup also fails.
 
 - Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory. Protect source entries reached through file links or alternate spellings, including WAL and SHM names that do not yet exist.

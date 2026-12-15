@@ -25,24 +25,6 @@ type SQLiteSnapshot struct {
 	SizeBytes  int64    `json:"size_bytes"`
 }
 
-// When a parent denies metadata access, child lookups can still succeed. Keep
-// the literal traversal unless the cleaned spelling selects the same directory.
-func captureDirectory(dir string) (string, error) {
-	resolved, err := pathjoin.ResolveDir(dir)
-	if !errors.Is(err, os.ErrPermission) {
-		return resolved, err
-	}
-	literal, statErr := os.Stat(dir)
-	if statErr != nil {
-		return "", err
-	}
-	clean := filepath.Clean(dir)
-	if info, err := os.Stat(clean); err == nil && os.SameFile(info, literal) {
-		return clean, nil
-	}
-	return dir, nil
-}
-
 // SnapshotSQLite copies a SQLite database and its optional WAL/SHM sidecars.
 // SourcePath, DestinationDir and Name retain literal whitespace. Ambiguous trailing
 // spaces or dots in Windows path components are rejected.
@@ -85,10 +67,6 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot dir: %w", err)
 	}
-	destination, err = captureDirectory(destination)
-	if err != nil {
-		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
-	}
 	nameErr := checkSQLiteBundleNames(source, destination, name, "")
 	if nameErr != nil && !errors.Is(nameErr, os.ErrPermission) {
 		return SQLiteSnapshot{}, nameErr
@@ -121,6 +99,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 
 	result := SQLiteSnapshot{SourcePath: source, Path: pathjoin.Under(destination, name)}
 	copiedSuffixes := map[string]bool{}
+	var names []string
 	inputs := map[string]os.FileInfo{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		size, input, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes)
@@ -133,7 +112,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 		if input != nil {
 			inputs[suffix] = input
 			copiedSuffixes[suffix] = true
-			result.Files = append(result.Files, result.Path+suffix)
+			names = append(names, name+suffix)
 			result.SizeBytes += size
 		}
 	}
@@ -146,6 +125,11 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, copiedSuffixes)
 	if err != nil {
 		return SQLiteSnapshot{}, err
+	}
+	reportDir := reportedCaptureDir(destination, names)
+	result.Path = pathjoin.Under(reportDir, name)
+	for _, leaf := range names {
+		result.Files = append(result.Files, pathjoin.Under(reportDir, leaf))
 	}
 	retainStage = true // The committed result owns the outcome of the final cleanup.
 	if err := removeSQLiteStage(stage); err != nil {
