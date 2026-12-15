@@ -11,13 +11,21 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// The umask belongs to the process. Run each masked write in its own copy.
+func inUmaskChild(t *testing.T) bool {
+	t.Helper()
+	if os.Args[len(os.Args)-1] == "backup-umask-child" {
+		return true
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "--", "backup-umask-child")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("masked publication: %v\n%s", err, out)
+	}
+	return false
+}
+
 func TestSnapshotShardReadableUnderRestrictiveUmask(t *testing.T) {
-	// The umask belongs to the process. Run the masked write in its own copy.
-	if os.Args[len(os.Args)-1] != "backup-umask-child" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotShardReadableUnderRestrictiveUmask$", "--", "backup-umask-child")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("masked publication: %v\n%s", err, out)
-		}
+	if !inUmaskChild(t) {
 		return
 	}
 	cfg := publicationConfig(t)
@@ -44,5 +52,32 @@ func TestSnapshotShardReadableUnderRestrictiveUmask(t *testing.T) {
 	records, err := ReadSnapshot(cfg, m)
 	if err != nil || len(records) != 1 || string(records[0].Plaintext) != "1\n" {
 		t.Fatalf("reopen = %v, %v", records, err)
+	}
+}
+
+func TestPublishedIdentityReadableUnderRestrictiveUmask(t *testing.T) {
+	if !inUmaskChild(t) {
+		return
+	}
+	dir := t.TempDir()
+	previous := unix.Umask(0o477)
+	defer unix.Umask(previous)
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		key := filepath.Join(dir, "identity-"+string(profile))
+		want, err := EnsureIdentityProfile(key, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf("profile %q identity mode = %o, want 600", profile, got)
+		}
+		got, err := RecipientFromIdentityProfile(key, profile)
+		if err != nil || got != want {
+			t.Errorf("profile %q could not recover its published recipient: %v", profile, err)
+		}
 	}
 }

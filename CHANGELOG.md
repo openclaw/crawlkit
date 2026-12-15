@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep newly generated backup identities readable by their owner under restrictive umasks.
+
 - Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
 
 - Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
