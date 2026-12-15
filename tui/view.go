@@ -13,12 +13,22 @@ func (m model) View() string {
 	if height <= 0 {
 		height = 12
 	}
-	layout := m.layout()
-	header := m.renderHeader(width)
+	lines := []string{m.renderHeader(width)}
+	if height > 3 {
+		lines = append(lines, fitBlock(m.renderBody(m.layout()), width, height-3))
+	}
+	lines = append(lines, m.renderFooter(width))
+	view := lipgloss.JoinVertical(lipgloss.Left, lines...)
+	if m.menuOpen && m.menuFloating {
+		view = m.renderFloatingMenu(view)
+	}
+	return fitBlock(view, width, height)
+}
+
+func (m model) renderBody(layout archiveLayout) string {
 	rows := m.renderRowsPane(layout.rows)
 	context := m.renderContextPane(layout.context)
 	detail := m.renderDetailPane(layout.detail)
-	footer := m.renderFooter(width)
 	var body string
 	if layout.stacked {
 		if layout.context.x == 0 {
@@ -35,12 +45,7 @@ func (m model) View() string {
 			body = lipgloss.JoinHorizontal(lipgloss.Top, rows, context, detail)
 		}
 	}
-	body = fitBlock(body, width, max(1, layout.footerY()-1))
-	view := lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
-	if m.menuOpen && m.menuFloating {
-		view = m.renderFloatingMenu(view)
-	}
-	return fitBlock(view, width, height)
+	return body
 }
 
 func (m model) renderHeader(width int) string {

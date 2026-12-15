@@ -107,10 +107,6 @@ func (m model) layout() archiveLayout {
 	}
 }
 
-func (l archiveLayout) footerY() int {
-	return max(l.rows.y+l.rows.h, max(l.context.y+l.context.h, l.detail.y+l.detail.h))
-}
-
 func (m model) paneAt(x, y int) paneFocus {
 	layout := m.layout()
 	switch {
