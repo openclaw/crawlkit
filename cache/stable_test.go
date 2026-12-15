@@ -595,3 +595,61 @@ func TestCopyStableErrorCleanupRetriesAfterRemoveFailure(t *testing.T) {
 	}
 	assertEmptyDir(t, parent)
 }
+
+func TestCopyStableUsesSelectedTempDirectory(t *testing.T) {
+	spelled, selected, neighbor := cacheDirectoryThroughParent(t)
+	source := filepath.Join(t.TempDir(), "store.db")
+	writeFile(t, source, "first")
+	copyPath, cleanup, err := CopyStable(t.Context(), source, StableOptions{
+		TempDir: spelled,
+		afterCopy: func(attempt int) {
+			if attempt == 1 {
+				writeFile(t, source, "second")
+			}
+		},
+	})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(copyPath)
+	if err != nil || string(data) != "second" {
+		t.Fatalf("wrong retried copy: %q, %v", data, err)
+	}
+	parent, err := os.Stat(filepath.Dir(filepath.Dir(copyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(selected)
+	if err != nil || !os.SameFile(parent, want) {
+		t.Fatalf("wrong temporary parent: %s, %v", copyPath, err)
+	}
+	cleanup()
+	assertEmptyDir(t, selected)
+	assertEmptyDir(t, neighbor)
+}
+
+func TestCopyStablePreservesTempDirectoryErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory lookup errors")
+	}
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	writeFile(t, source, "original")
+	for _, parent := range []string{filepath.Join(root, "absent"), filepath.Join(source, "child")} {
+		_, nativeErr := os.Stat(parent)
+		var lookup *os.PathError
+		if !errors.As(nativeErr, &lookup) {
+			t.Fatalf("expected directory lookup failure, got %v", nativeErr)
+		}
+		path, cleanup, err := CopyStable(t.Context(), source, StableOptions{TempDir: parent})
+		cleanup()
+		if !errors.Is(err, lookup.Err) || path != "" {
+			t.Fatalf("copy with unavailable parent returned %q, %v; want %v", path, err, lookup.Err)
+		}
+		data, err := os.ReadFile(source)
+		if err != nil || string(data) != "original" {
+			t.Fatalf("source changed: %q, %v", data, err)
+		}
+	}
+}

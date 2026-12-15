@@ -54,7 +54,7 @@
 
 - Keep cache directories usable when a parent permits traversal but restricts metadata lookups.
 
-- Keep file captures and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.
+- Keep file captures, stable copies and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.
 
 - Support file capture names up to the destination filesystem’s filename limit.
 
