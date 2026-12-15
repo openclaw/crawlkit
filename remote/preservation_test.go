@@ -117,6 +117,15 @@ func TestPreservationRoundTrip(t *testing.T) {
 	}
 	var receipt PreservationReceipt
 	for i := 0; i < 2; i++ {
+		if i == 1 {
+			client.httpClient.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/preservation-manifest") {
+					manifest.Files[0].Path = "changed-during-request"
+					manifest.Files[0].Chunks[0].Size++
+				}
+				return http.DefaultTransport.RoundTrip(req)
+			})
+		}
 		receipt, err = client.UploadPreservation(ctx, manifest, sources)
 		if err != nil {
 			t.Fatal(err)
