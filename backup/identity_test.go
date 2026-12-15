@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -110,5 +111,42 @@ func TestBackupIdentityPreservesSelectedDirectory(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestExistingHomeRelativeIdentityNeedsExplicitMigration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink and parent traversal")
+	}
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			base := t.TempDir()
+			selected := filepath.Join(base, "selected")
+			child := filepath.Join(selected, "child")
+			profileOK(t, os.MkdirAll(child, 0o700))
+			profileOK(t, os.Symlink(child, filepath.Join(base, "link")))
+			t.Setenv("HOME", base)
+			previousPath := filepath.Join(base, "keys", "fixture.age")
+			previous, err := EnsureIdentityProfile(previousPath, profile)
+			profileOK(t, err)
+			name := "~/link/../keys/fixture.age"
+			if _, err := EnsureIdentityProfile(name, profile); err == nil || !strings.Contains(err.Error(), previousPath) {
+				t.Fatalf("expected existing identity location in migration error, got %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(selected, "keys")); !os.IsNotExist(err) {
+				t.Fatalf("created a directory for a replacement key: %v", err)
+			}
+			got, err := RecipientFromIdentityProfile(previousPath, profile)
+			profileOK(t, err)
+			if got != previous {
+				t.Fatal("changed the previous identity")
+			}
+			// Selecting the previous file explicitly keeps the original recipient.
+			got, err = EnsureIdentityProfile(previousPath, profile)
+			profileOK(t, err)
+			if got != previous {
+				t.Fatal("explicit path did not retain its recipient")
+			}
+		})
 	}
 }

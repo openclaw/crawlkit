@@ -270,7 +270,7 @@ func loadLocalFileIndex(cfg Config, manifest Manifest) ([]fileIndexRecord, error
 	if len(manifest.Files) == 0 {
 		return nil, nil
 	}
-	identityData, err := os.ReadFile(expandHome(cfg.Identity)) // #nosec G304 -- path is configured by the caller.
+	_, identityData, err := readConfiguredIdentity(cfg.Identity)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +327,7 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 	if err := ValidateManifestProfile(profile, manifest); err != nil {
 		return 0, err
 	}
-	identityData, err := os.ReadFile(expandHome(identityPath)) // #nosec G304 -- path is configured by the caller.
+	_, identityData, err := readConfiguredIdentity(identityPath)
 	if err != nil {
 		return 0, err
 	}

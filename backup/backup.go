@@ -801,23 +801,6 @@ func sameStrings(a, b []string) bool {
 	return slices.Equal(normalizedStrings(a), normalizedStrings(b))
 }
 
-func expandHome(p string) string {
-	if p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return home
-		}
-	}
-	if after, ok := strings.CutPrefix(p, "~/"); ok {
-		if home, err := os.UserHomeDir(); err == nil {
-			if pathjoin.HasPOSIXParent(home) || pathjoin.HasPOSIXParent(after) {
-				return strings.TrimRight(home, "/") + "/" + after
-			}
-			return filepath.Join(home, after)
-		}
-	}
-	return p
-}
-
 // ValidateManifestProfile checks the caller's explicit format/recipient contract.
 // The public JSON manifest is not a signed or universally authenticated object.
 func ValidateManifestProfile(profile CryptoProfile, manifest Manifest) error {
