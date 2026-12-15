@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type SnapshotOptions struct {
@@ -50,6 +52,10 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)
 	}
+	directory, err := pathjoin.ResolveDir(opts.CacheDir)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("resolve cache directory: %w", err)
+	}
 	createdAt := now().UTC()
 	name := opts.Name
 	if name == "" {
@@ -58,13 +64,13 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return Snapshot{}, fmt.Errorf("snapshot name must be a file name: %q", name)
 	}
-	target := filepath.Join(opts.CacheDir, createdAt.Format("20060102T150405Z")+"-"+name)
+	target := filepath.Join(directory, createdAt.Format("20060102T150405Z")+"-"+name)
 	src, err := os.Open(opts.SourcePath)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("open source: %w", err)
 	}
 	defer src.Close()
-	tmp, err := os.CreateTemp(opts.CacheDir, "."+filepath.Base(target)+".tmp-")
+	tmp, err := os.CreateTemp(directory, "."+filepath.Base(target)+".tmp-")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create snapshot: %w", err)
 	}

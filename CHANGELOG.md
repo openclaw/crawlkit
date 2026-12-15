@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep file captures in the selected cache directory when its POSIX path traverses a symlink before a parent component.
+
 - Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
 
 - Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
