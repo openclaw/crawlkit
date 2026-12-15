@@ -129,9 +129,9 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	}
 	var created []string
 	recordCreated := func(rel string) { created = append(created, rel) }
-	claimed := make(map[string]bool, len(shards))
+	pool := newShardReuse()
 	recordShard := func(entry ShardEntry) {
-		claimed[entry.Path] = true
+		pool.claimed[entry.Path] = true
 		if _, reused := old.Entry(entry.Path); !reused {
 			recordCreated(entry.Path)
 		}
@@ -171,7 +171,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		if err := ctx.Err(); err != nil {
 			return Manifest{}, err
 		}
-		entry, err := writeShard(ctx, cfg, old, shard.Table, shard.Path, plaintext, rows, reuseEncrypted, claimed)
+		entry, err := writeShard(ctx, cfg, old, shard.Table, shard.Path, plaintext, rows, reuseEncrypted, pool)
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -196,7 +196,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		if err != nil {
 			return Manifest{}, fmt.Errorf("encode backup file index: %w", err)
 		}
-		entry, err := writeShard(ctx, cfg, old, fileIndexTable, fileIndexPath, plaintext, rows, reuseEncrypted, claimed)
+		entry, err := writeShard(ctx, cfg, old, fileIndexTable, fileIndexPath, plaintext, rows, reuseEncrypted, pool)
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -263,10 +263,10 @@ func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, r
 	if err := validateArchiveRoot(cfg); err != nil {
 		return ShardEntry{}, err
 	}
-	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted, nil)
+	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted, newShardReuse())
 }
 
-func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool, claimed map[string]bool) (ShardEntry, error) {
+func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool, pool *shardReuse) (ShardEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return ShardEntry{}, err
 	}
@@ -282,16 +282,15 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 		return ShardEntry{}, err
 	}
 	if reuseEncrypted {
-		for oldEntry := range old.logicalEntries(table, rel, hash, claimed) {
-			target, err := ResolveShardPath(cfg.Repo, oldEntry.Path)
+		for oldEntry := range old.logicalEntries(table, rel, hash, pool.claimed) {
+			size, ok, err := pool.check(ctx, cfg, shardCheck{oldEntry.Path, hash, int64(len(plaintext))})
 			if err != nil {
 				return ShardEntry{}, err
 			}
-			if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() &&
-				verifiedStoredPayload(ctx, cfg, target, hash, int64(len(plaintext))) {
+			if ok {
 				oldEntry.Table = table
 				oldEntry.Rows = rows
-				oldEntry.Bytes = info.Size()
+				oldEntry.Bytes = size
 				return oldEntry, nil
 			}
 		}

@@ -485,3 +485,32 @@ func TestRefreshPrefersSameTableOverLegacyRename(t *testing.T) {
 		})
 	}
 }
+
+func TestRepairChecksEachDamagedDuplicateOnce(t *testing.T) {
+	cfg := publicationConfig(t)
+	shard := Shard{Table: "messages", Path: "data/shared.age", Rows: []int{7}}
+	shards := slices.Repeat([]Shard{shard}, 8)
+	prior, err := WriteSnapshot(t.Context(), cfg, shards, Manifest{})
+	profileOK(t, err)
+	for _, entry := range prior.Shards {
+		profileOK(t, os.Truncate(filepath.Join(cfg.Repo, entry.Path), 10))
+	}
+	pool := newShardReuse()
+	checked := map[shardCheck]int{}
+	pool.verify = func(ctx context.Context, cfg Config, key shardCheck) (int64, bool, error) {
+		checked[key]++
+		return verifyShard(ctx, cfg, key)
+	}
+	for range shards {
+		_, err := writeShard(t.Context(), cfg, prior, shard.Table, shard.Path, []byte("7\n"), 1, true, pool)
+		profileOK(t, err)
+	}
+	if len(checked) != len(shards) {
+		t.Fatalf("checked %d of %d objects", len(checked), len(shards))
+	}
+	for _, n := range checked {
+		if n != 1 {
+			t.Fatalf("rechecked a damaged object %d times", n)
+		}
+	}
+}
