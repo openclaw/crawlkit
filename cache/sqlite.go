@@ -51,7 +51,7 @@ func captureDirectory(dir string) (string, error) {
 // during replacement; publishing three fixed filenames is not atomic. If prior
 // entry spellings cannot be observed, rollback restores the contents using the
 // requested names and reports that limitation.
-func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
+func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	source := opts.SourcePath
 	if source == "" {
 		return SQLiteSnapshot{}, errors.New("sqlite source path is required")
@@ -99,7 +99,9 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	retainStage := false
 	defer func() {
 		if !retainStage {
-			_ = removeSQLiteStage(stage)
+			if cleanupErr := removeSQLiteStage(stage); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("remove sqlite snapshot staging at %s: %w", stage, cleanupErr))
+			}
 		}
 	}()
 	for _, dir := range []string{"next", "previous"} {
