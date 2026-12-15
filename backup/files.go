@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/openclaw/crawlkit/internal/pathjoin"
+	"golang.org/x/text/unicode/norm"
 )
 
 type File struct {
@@ -544,6 +546,7 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	if err := os.Rename(tmpPath, target); err != nil {
 		return false, err
 	}
+	destination.claim(filepath.Dir(target), filepath.Base(target))
 	destination.changed(filepath.Dir(target), filepath.Base(target), filepath.Base(tmpPath))
 	return true, syncDir(filepath.Dir(target))
 }
@@ -660,8 +663,9 @@ func openSourceFile(source File, expected os.FileInfo) (*os.File, os.FileInfo, e
 // A destination may resolve several logical names to one directory entry.
 // Check the actual names on this volume, including parent components.
 type restoreDirectory struct {
-	root  string
-	names map[string]directoryListing
+	root   string
+	names  map[string]directoryListing
+	claims map[string][]string
 }
 
 type directoryListing struct {
@@ -671,7 +675,7 @@ type directoryListing struct {
 }
 
 func newRestoreDirectory(root string) *restoreDirectory {
-	return &restoreDirectory{root: root, names: make(map[string]directoryListing)}
+	return &restoreDirectory{root: root, names: make(map[string]directoryListing), claims: make(map[string][]string)}
 }
 
 func (d *restoreDirectory) checkName(parent, name string) error {
@@ -685,11 +689,26 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 		listing = directoryListing{}
 	}
 	path := filepath.Join(parent, name)
-	if _, err := os.Lstat(path); err != nil {
+	info, err := os.Lstat(path)
+	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
+	}
+	// Some filesystems store a different Unicode normalization than the
+	// requested name. A listing alone can then authorize the second spelling.
+	for _, previous := range d.claims[filepath.Join(parent, norm.NFD.String(name))] {
+		if previous == name {
+			continue
+		}
+		other, err := os.Lstat(filepath.Join(parent, previous))
+		if err != nil {
+			return err
+		}
+		if os.SameFile(info, other) {
+			return fmt.Errorf("restore name %q aliases previously restored %q", name, previous)
+		}
 	}
 	if !listing.names[name] && !listing.complete {
 		entries, err := os.ReadDir(parent)
@@ -706,6 +725,13 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 		return fmt.Errorf("restore path aliases a different directory entry: %s", path)
 	}
 	return nil
+}
+
+func (d *restoreDirectory) claim(parent, name string) {
+	key := filepath.Join(parent, norm.NFD.String(name))
+	if !slices.Contains(d.claims[key], name) {
+		d.claims[key] = append(d.claims[key], name)
+	}
 }
 
 // Account for a directory change made immediately after checking its names.
@@ -755,6 +781,7 @@ func (d *restoreDirectory) target(logical string) (string, error) {
 		if created {
 			d.changed(parent, part, "")
 		}
+		d.claim(parent, part)
 		parent = child
 	}
 	name := parts[len(parts)-1]
