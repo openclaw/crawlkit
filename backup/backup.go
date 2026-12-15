@@ -809,6 +809,9 @@ func expandHome(p string) string {
 	}
 	if after, ok := strings.CutPrefix(p, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
+			if pathjoin.HasPOSIXParent(home) || pathjoin.HasPOSIXParent(after) {
+				return strings.TrimRight(home, "/") + "/" + after
+			}
 			return filepath.Join(home, after)
 		}
 	}

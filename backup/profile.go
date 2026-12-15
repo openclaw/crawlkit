@@ -124,34 +124,7 @@ func EnsureIdentityProfile(path string, profile CryptoProfile) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".identity-")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if _, err := file.WriteString(secret + "\n"); err != nil {
-		return "", err
-	}
-	if err := file.Sync(); err != nil {
-		return "", err
-	}
-	if err := file.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Link(file.Name(), path); err != nil {
-		if os.IsExist(err) {
-			return RecipientFromIdentityProfile(path, profile)
-		}
-		return "", err
-	}
-	if err := syncDir(filepath.Dir(path)); err != nil {
-		return "", err
-	}
-	return recipient, nil
+	return publishIdentity(path, secret, recipient, profile)
 }
 
 // ValidateCiphertextProfile checks a bounded, structurally valid age header.

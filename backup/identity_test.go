@@ -3,6 +3,7 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -64,5 +65,50 @@ func TestEnsureIdentityPreservesExistingFile(t *testing.T) {
 	after, err = os.ReadFile(path)
 	if err != nil || string(after) != "invalid existing identity" {
 		t.Fatalf("invalid identity was replaced: %q, %v", after, err)
+	}
+}
+
+func TestBackupIdentityPreservesSelectedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink and parent traversal")
+	}
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		for _, spelling := range []string{"absolute", "home"} {
+			t.Run(string(profile)+"/"+spelling, func(t *testing.T) {
+				base := t.TempDir()
+				selected := filepath.Join(base, "selected")
+				child := filepath.Join(selected, "child")
+				profileOK(t, os.MkdirAll(child, 0o700))
+				profileOK(t, os.Symlink(child, filepath.Join(base, "link")))
+				t.Setenv("HOME", base)
+				path := base + "/link/../keys/test.age"
+				if spelling == "home" {
+					path = "~/link/../keys/test.age"
+				}
+				recipient, err := EnsureIdentityProfile(path, profile)
+				profileOK(t, err)
+				actual, err := RecipientFromIdentityProfile(filepath.Join(selected, "keys", "test.age"), profile)
+				profileOK(t, err)
+				if actual != recipient {
+					t.Fatal("identity in the selected directory differs")
+				}
+				if _, err := os.Stat(filepath.Join(base, "keys")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected neighboring directory: %v", err)
+				}
+				// Put another valid fixture at the lexically cleaned path.
+				other, err := EnsureIdentityProfile(filepath.Join(base, "keys", "test.age"), profile)
+				profileOK(t, err)
+				if other == recipient {
+					t.Fatal("fixture recipients must differ")
+				}
+				for _, read := range []func(string, CryptoProfile) (string, error){EnsureIdentityProfile, RecipientFromIdentityProfile} {
+					got, err := read(path, profile)
+					profileOK(t, err)
+					if got != recipient {
+						t.Fatal("existing identity selected the neighboring directory")
+					}
+				}
+			})
+		}
 	}
 }

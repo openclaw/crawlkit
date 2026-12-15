@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 func EnsureIdentity(path string) (string, error) {
@@ -32,17 +33,27 @@ func EnsureIdentity(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	return publishIdentity(path, identity.String(), identity.Recipient().String(), CryptoProfileClassic)
+}
+
+func publishIdentity(path, secret, recipient string, profile CryptoProfile) (string, error) {
+	dir := filepath.Dir(path)
+	if pathjoin.HasPOSIXParent(path) {
+		// The kernel resolves symlinks before later parent components.
+		// Split preserves the raw directory used to publish the final link.
+		dir, _ = filepath.Split(path)
+	}
+	dir, err := makeArchiveDir(dir, 0o700)
+	if err != nil {
 		return "", err
 	}
-	data := []byte(identity.String() + "\n")
-	file, err := os.CreateTemp(filepath.Dir(path), ".identity-")
+	file, err := os.CreateTemp(dir, ".identity-")
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if _, err := file.Write(data); err != nil {
+	if _, err := file.WriteString(secret + "\n"); err != nil {
 		return "", err
 	}
 	if err := file.Sync(); err != nil {
@@ -54,14 +65,14 @@ func EnsureIdentity(path string) (string, error) {
 	// Publish a complete key without replacing a concurrent creator's identity.
 	if err := os.Link(file.Name(), path); err != nil {
 		if os.IsExist(err) {
-			return RecipientFromIdentity(path)
+			return RecipientFromIdentityProfile(path, profile)
 		}
 		return "", err
 	}
-	if err := syncDir(filepath.Dir(path)); err != nil {
+	if err := syncDir(dir); err != nil {
 		return "", err
 	}
-	return identity.Recipient().String(), nil
+	return recipient, nil
 }
 
 func RecipientFromIdentity(path string) (string, error) {
