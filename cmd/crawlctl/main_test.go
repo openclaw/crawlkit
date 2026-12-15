@@ -45,7 +45,7 @@ func TestLatestRecordsForJobsAggregatesRepoRuns(t *testing.T) {
 		{Job: "gitcrawl", Repo: "openclaw/new", Status: "failed", FinishedAt: "2026-05-22T11:00:00Z"},
 		{Job: "gitcrawl", Repo: "openclaw/older", Status: "success", FinishedAt: "2026-05-22T09:00:00Z"},
 	}
-	record, ok := latestRecordsForJobs(records)["gitcrawl"]
+	record, ok := latestStatusRecords(records, false)["gitcrawl"]
 	if !ok {
 		t.Fatal("expected record")
 	}
@@ -59,7 +59,7 @@ func TestLatestRecordsForJobsUsesLastEntryAtSameTime(t *testing.T) {
 		{Job: "sync", Status: "failed", FinishedAt: "2026-05-22T10:00:00Z"},
 		{Job: "sync", Status: "success", FinishedAt: "2026-05-22T10:00:00Z"},
 	}
-	record, ok := latestRecordsForJobs(history)["sync"]
+	record, ok := latestStatusRecords(history, false)["sync"]
 	if !ok || record.Status != "success" {
 		t.Fatalf("latest record = %+v, found = %v; want the later successful run", record, ok)
 	}
@@ -570,8 +570,42 @@ func TestLatestRecordsForJobsComparesFinishInstants(t *testing.T) {
 			{Job: "sync", ID: "first", FinishedAt: tc.first},
 			{Job: "sync", ID: "second", FinishedAt: tc.second},
 		}
-		if got := latestRecordsForJobs(history)["sync"].ID; got != tc.want {
+		if got := latestStatusRecords(history, false)["sync"].ID; got != tc.want {
 			t.Errorf("finish times %q, %q selected %s, want %s", tc.first, tc.second, got, tc.want)
 		}
+	}
+}
+
+func TestStatusFormatsSelectSameFinishForRepository(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crawlctl.toml")
+	cfg := scheduler.DefaultConfig()
+	cfg.Jobs["sync"] = scheduler.Job{Enabled: true}
+	paths, err := scheduler.Save(path, cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	history := "{\"job\":\"sync\",\"repo\":\"a/b\",\"status\":\"success\",\"finished_at\":\"2026-05-22T10:00:00.1Z\"}\n" +
+		"{\"job\":\"sync\",\"repo\":\"a/b\",\"status\":\"failed\",\"finished_at\":\"2026-05-22T10:00:00Z\"}\n"
+	if err := os.WriteFile(paths.History, []byte(history), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	a := app{stdout: &out, stderr: ioDiscard{}, config: path}
+	if err := a.runStatus(nil); err != nil || out.String() != "sync: success 2026-05-22T10:00:00.1Z\n" {
+		t.Fatalf("text status %q, error %v", out.String(), err)
+	}
+	out.Reset()
+	a.json = true
+	if err := a.runStatus(nil); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Last map[string]scheduler.RunRecord
+	}
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || reply.Last["sync:a/b"].Status != "success" {
+		t.Fatalf("JSON status %q, error %v", out.String(), err)
 	}
 }

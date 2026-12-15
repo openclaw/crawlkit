@@ -284,11 +284,10 @@ func (a *app) runStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	last := latestStatusRecords(history, a.json)
 	if a.json {
-		last := scheduler.LastRecords(history)
 		return writeJSON(a.stdout, map[string]any{"config": paths.ConfigPath, "jobs": cfg.Jobs, "last": last})
 	}
-	last := latestRecordsForJobs(history)
 	names := make([]string, 0, len(cfg.Jobs))
 	for name := range cfg.Jobs {
 		names = append(names, name)
@@ -310,11 +309,15 @@ func (a *app) runStatus(args []string) error {
 	return nil
 }
 
-func latestRecordsForJobs(history []scheduler.RunRecord) map[string]scheduler.RunRecord {
+func latestStatusRecords(history []scheduler.RunRecord, perRepository bool) map[string]scheduler.RunRecord {
 	latest := make(map[string]scheduler.RunRecord)
 	for _, record := range history {
-		if previous, found := latest[record.Job]; !found || finishedAtOrAfter(record.FinishedAt, previous.FinishedAt) {
-			latest[record.Job] = record
+		key := record.Job
+		if perRepository && record.Repo != "" {
+			key += ":" + record.Repo
+		}
+		if previous, found := latest[key]; !found || finishedAtOrAfter(record.FinishedAt, previous.FinishedAt) {
+			latest[key] = record
 		}
 	}
 	return latest
