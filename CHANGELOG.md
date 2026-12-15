@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
+
 - Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
 
 - Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.

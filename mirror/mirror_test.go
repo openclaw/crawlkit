@@ -1316,3 +1316,48 @@ func TestListTreeFilesUsesLiteralRoot(t *testing.T) {
 		t.Fatalf("literal root selected %v, %v", files, err)
 	}
 }
+
+func TestMirrorUsesRequestedRepositoryFromGitHook(t *testing.T) {
+	ctx := t.Context()
+	target, caller := Options{RepoPath: t.TempDir()}, Options{RepoPath: t.TempDir()}
+	for _, opts := range []Options{target, caller} {
+		if err := EnsureRepo(ctx, opts); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(opts.RepoPath, "record"), []byte(filepath.Base(opts.RepoPath)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Commit(ctx, opts, "record fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := ResolveCommit(ctx, target, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ResolveCommit(ctx, caller, "HEAD")
+	if err != nil || want == other {
+		t.Fatalf("fixture commits must be distinct: %s, %s, %v", want, other, err)
+	}
+	gitDir := filepath.Join(caller.RepoPath, ".git")
+	t.Setenv("GIT_DIR", gitDir)
+	t.Setenv("GIT_WORK_TREE", caller.RepoPath)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
+	t.Setenv("GIT_COMMON_DIR", gitDir)
+	got, err := ResolveCommit(ctx, target, "HEAD")
+	if err != nil || got != want {
+		t.Fatalf("resolved %s, want target %s: %v", got, want, err)
+	}
+	if _, err := CreateImmutableTag(ctx, target, "fixture-target"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		opts Options
+		want bool
+	}{{target, true}, {caller, false}} {
+		tags, err := TagsAt(ctx, tc.opts, "HEAD")
+		if err != nil || (len(tags) == 1 && tags[0] == "fixture-target") != tc.want {
+			t.Fatalf("unexpected tags %v, error %v", tags, err)
+		}
+	}
+}
