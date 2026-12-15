@@ -114,7 +114,7 @@ func sameSQLiteDir(a, b string) (bool, error) {
 	return os.SameFile(left, right), nil
 }
 
-func checkSQLiteSourceEntries(source, target string, inputs map[string]os.FileInfo) error {
+func checkSQLiteSourceEntries(source, destination, target string, inputs map[string]os.FileInfo) error {
 	for _, role := range []string{"", "-wal", "-shm"} {
 		path := target + role
 		entry, err := os.Lstat(path)
@@ -127,6 +127,12 @@ func checkSQLiteSourceEntries(source, target string, inputs map[string]os.FileIn
 			if err != nil {
 				continue // A dangling link cannot select a captured regular file.
 			}
+		}
+		if object.IsDir() && entry.Mode()&os.ModeSymlink != 0 {
+			if err := checkSQLiteDirectoryLink(path, entry, source, source+"-wal", source+"-shm", destination); err != nil {
+				return err
+			}
+			continue
 		}
 		for _, input := range []string{"", "-wal", "-shm"} {
 			info := inputs[input]
@@ -141,6 +147,53 @@ func checkSQLiteSourceEntries(source, target string, inputs map[string]os.FileIn
 				return fmt.Errorf("sqlite snapshot destination %q would replace source entry %q", path, source+input)
 			}
 		}
+	}
+	return nil
+}
+
+// Replacing an old link to a directory must leave the caller's source and
+// destination usable. Inspect literal prefixes (including those before "..")
+// and the targets of links encountered along each path.
+func checkSQLiteDirectoryLink(target string, entry os.FileInfo, paths ...string) error {
+	seen := make(map[string]bool)
+	for len(paths) > 0 {
+		last := len(paths) - 1
+		path := paths[last]
+		paths = paths[:last]
+		volume := len(filepath.VolumeName(path))
+		for len(path) > volume && os.IsPathSeparator(path[len(path)-1]) {
+			path = path[:len(path)-1]
+		}
+		if len(path) == volume || seen[path] {
+			continue
+		}
+		seen[path] = true
+		parent, _ := filepath.Split(path)
+		paths = append(paths, parent)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		if os.SameFile(info, entry) {
+			same, err := sameSQLiteEntry(path, target)
+			if err != nil {
+				return err
+			}
+			if same {
+				return fmt.Errorf("sqlite snapshot would replace directory link %q used by the capture", target)
+			}
+		}
+		next, err := sqliteLinkTarget(path)
+		if err != nil {
+			return err
+		}
+		paths = append(paths, next)
 	}
 	return nil
 }
