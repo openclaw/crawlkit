@@ -124,8 +124,8 @@ func (a App) ResolveConfigPath(flagPath string) (string, error) {
 	if app.PlatformDirs && strings.TrimSpace(app.BaseDir) == "" {
 		if legacy, ok, err := app.LegacyPaths(); err != nil {
 			return "", err
-		} else if ok && pathExists(legacy.ConfigPath) && !pathExists(paths.ConfigPath) {
-			return legacy.ConfigPath, nil
+		} else if ok {
+			return preferExistingPath(paths.ConfigPath, legacy.ConfigPath), nil
 		}
 	}
 	return paths.ConfigPath, nil
@@ -241,27 +241,23 @@ func (a App) withExistingLegacyPaths(paths Paths) Paths {
 	if err != nil || !ok {
 		return paths
 	}
-	if pathExists(legacy.ConfigPath) && !pathExists(paths.ConfigPath) {
-		paths.ConfigPath = legacy.ConfigPath
-	}
-	if pathExists(legacy.DBPath) && !pathExists(paths.DBPath) {
-		paths.DBPath = legacy.DBPath
-	}
-	if pathExists(legacy.CacheDir) && !pathExists(paths.CacheDir) {
-		paths.CacheDir = legacy.CacheDir
-	}
-	if pathExists(legacy.LogDir) && !pathExists(paths.LogDir) {
-		paths.LogDir = legacy.LogDir
-	}
-	if pathExists(legacy.ShareDir) && !pathExists(paths.ShareDir) {
-		paths.ShareDir = legacy.ShareDir
-	}
+	paths.ConfigPath = preferExistingPath(paths.ConfigPath, legacy.ConfigPath)
+	paths.DBPath = preferExistingPath(paths.DBPath, legacy.DBPath)
+	paths.CacheDir = preferExistingPath(paths.CacheDir, legacy.CacheDir)
+	paths.LogDir = preferExistingPath(paths.LogDir, legacy.LogDir)
+	paths.ShareDir = preferExistingPath(paths.ShareDir, legacy.ShareDir)
 	return paths
 }
 
-func pathExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+func preferExistingPath(preferred, legacy string) string {
+	// Keep an existing symlink or an inaccessible preferred location. Only
+	// a missing entry allows fallback to a usable legacy target.
+	if _, err := os.Lstat(preferred); os.IsNotExist(err) {
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return preferred
 }
 
 func LoadTOML(path string, dst any) error {

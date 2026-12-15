@@ -469,3 +469,44 @@ func TestApplyRuntimeDefaultsTreatsBlankPathsAsMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyFallbackPreservesInaccessiblePreferredPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink loop fixture")
+	}
+	dir := t.TempDir()
+	setTestHome(t, dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	app := App{Name: "example", PlatformDirs: true, LegacyBaseDir: filepath.Join(dir, "legacy")}
+	preferred, err := app.DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _, err := app.LegacyPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{{preferred.ConfigPath, legacy.ConfigPath}, {preferred.DBPath, legacy.DBPath}} {
+		if err := os.MkdirAll(filepath.Dir(pair[0]), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Base(pair[0]), pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(pair[1]), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pair[1], []byte("legacy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := app.DefaultPaths()
+	if err != nil || got.ConfigPath != preferred.ConfigPath || got.DBPath != preferred.DBPath {
+		t.Fatalf("selected config %q and DB %q, error %v", got.ConfigPath, got.DBPath, err)
+	}
+	path, err := app.ResolveConfigPath("")
+	if err != nil || path != preferred.ConfigPath {
+		t.Fatalf("resolved %q, %v", path, err)
+	}
+}
