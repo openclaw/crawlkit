@@ -245,10 +245,14 @@ func buildGzipSQLiteBundleWithSourceCopy(
 	if err != nil {
 		return SQLiteBundleBuild{}, err
 	}
-	sourceSHA, sourceSize, err := gzipFile(
+	compressed, err := createBundleFile(compressedPath)
+	if err != nil {
+		return SQLiteBundleBuild{}, fmt.Errorf("create compressed sqlite bundle: %w", err)
+	}
+	sourceSHA, sourceSize, err := writeCompressedBundle(
 		ctx,
 		boundedSource,
-		compressedPath,
+		compressed,
 		level,
 		compressedLimit,
 		compressedLimitErr,
@@ -495,20 +499,20 @@ func createBundleFile(path string) (*os.File, error) {
 	return file, nil
 }
 
-func gzipFile(
+func writeCompressedBundle(
 	ctx context.Context,
 	source io.Reader,
-	targetPath string,
+	target io.WriteCloser,
 	level int,
 	maxCompressedSize int64,
 	limitErr error,
 	copySource sqliteBundleSourceCopy,
-) (string, int64, error) {
-	target, err := createBundleFile(targetPath)
-	if err != nil {
-		return "", 0, fmt.Errorf("create compressed sqlite bundle: %w", err)
-	}
-	defer func() { _ = target.Close() }()
+) (digest string, size int64, err error) {
+	defer func() {
+		if closeErr := target.Close(); err == nil && closeErr != nil {
+			digest, size, err = "", 0, fmt.Errorf("close compressed sqlite bundle: %w", closeErr)
+		}
+	}()
 	boundedTarget := &sqliteBundleBoundedWriter{
 		writer:   target,
 		limit:    maxCompressedSize,

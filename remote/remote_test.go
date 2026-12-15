@@ -774,6 +774,38 @@ func TestDefaultSQLiteBundleChunkSizeMatchesRemoteUploadLimit(t *testing.T) {
 	}
 }
 
+type failingBundleCloser struct {
+	io.Writer
+	err   error
+	calls int
+}
+
+func (f *failingBundleCloser) Close() error {
+	f.calls++
+	return f.err
+}
+
+func TestCompressedBundleCloseErrors(t *testing.T) {
+	closeErr := errors.New("close failed")
+	copyErr := errors.New("copy failed")
+	for _, tc := range []struct {
+		name   string
+		copier sqliteBundleSourceCopy
+		want   error
+	}{
+		{"close", copyWithContext, closeErr},
+		{"copy", func(context.Context, io.Writer, io.Reader) (int64, error) { return 0, copyErr }, copyErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := &failingBundleCloser{Writer: io.Discard, err: closeErr}
+			hash, n, err := writeCompressedBundle(t.Context(), strings.NewReader("archive"), out, gzip.DefaultCompression, 1024, errors.New("limit"), tc.copier)
+			if !errors.Is(err, tc.want) || hash != "" || n != 0 || out.calls != 1 {
+				t.Fatalf("hash %q, bytes %d, close calls %d, error %v", hash, n, out.calls, err)
+			}
+		})
+	}
+}
+
 func TestSQLiteBundleWorkDirSurvivesWorkingDirectoryChange(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
