@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,14 @@ func TestWindowsSQLiteRollbackUsesAvailableEntrySpelling(t *testing.T) {
 		retained, err := publishSQLiteBundle(staged, previous, target, "", map[string]bool{"": true, "-wal": true})
 		if err == nil || retained {
 			t.Fatalf("failed main promotion: retained=%v, err=%v", retained, err)
+		}
+		var rename *os.LinkError
+		if !errors.As(err, &rename) || rename.Op != "rename" || rename.Old != staged ||
+			rename.New != target || !errors.Is(rename.Err, os.ErrNotExist) {
+			t.Fatalf("expected missing staged main at promotion, got %v", err)
+		}
+		if _, stageErr := os.Lstat(staged + "-wal"); !errors.Is(stageErr, os.ErrNotExist) {
+			t.Fatalf("WAL promotion did not occur: %v", stageErr)
 		}
 		if known {
 			expectedName = actual
