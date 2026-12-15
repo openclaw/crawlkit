@@ -4,7 +4,7 @@
 
 - Preserve queue context values while releasing worker claims after persistence failures or cancellation.
 
-- Retry a typed-nil worker failure as an unclassified handler error.
+- Retry a typed-nil worker failure as an unclassified handler error and preserve non-nil classifications in joined errors.
 
 - Keep finite cosine scores in range and return an exact unit score when searching for the query vector itself.
 
