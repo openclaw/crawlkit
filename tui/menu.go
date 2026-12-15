@@ -107,17 +107,26 @@ func (m *model) handleMenuMouse(msg tea.MouseMsg) tea.Cmd {
 	return m.runMenuItem(m.menuItems[m.menuIndex])
 }
 
+// menuLines starts with the title, subtitle and a blank line.
+const menuHeadingRows = 3
+
 func (m model) menuIndexAtMouse(x, y int) (int, bool) {
-	menuRect := m.layout().detail
-	rowOffset := 4
+	area := m.layout().detail
+	// The inline viewport also renders its own pane title below the border.
+	firstItem := area.y + 2 + menuHeadingRows
 	if m.menuFloating {
-		menuRect = m.menuRect
-		rowOffset = 3
+		area = m.menuRect
+		firstItem = area.y + 1 + menuHeadingRows
 	}
-	if !menuRect.contains(x, y) {
+	if !area.contains(x, y) {
 		return 0, false
 	}
-	return m.menuOff + y - menuRect.y - rowOffset, true
+	start, end := m.menuRange()
+	row := y - firstItem
+	if row < 0 || row >= end-start || y >= area.y+area.h-1 || x <= area.x || x >= area.x+area.w-1 {
+		return -1, true
+	}
+	return start + row, true
 }
 
 func (m *model) updateMenuKey(key tea.KeyMsg) tea.Cmd {
@@ -495,16 +504,14 @@ func (m model) menuLines(width int) []string {
 		return []string{"No actions."}
 	}
 	palette := actionMenuColors(m.menuContext)
-	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(palette.accent)).Render(m.displayMenuTitle())
+	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(palette.accent)).Render(truncateCells(lineBreaks.Replace(m.displayMenuTitle()), width))
 	lines := []string{title, dim(actionMenuSubtitle(m.menuContext)), ""}
-	visible := m.menuVisibleCount()
-	start := clampInt(m.menuOff, 0, max(0, len(m.menuItems)-visible))
-	end := min(len(m.menuItems), start+visible)
+	start, end := m.menuRange()
 	shortcut := 0
 	for i := start; i < end; i++ {
 		item := m.menuItems[i]
 		if !item.selectable() {
-			lines = append(lines, truncateCells("  "+dim(item.label), width))
+			lines = append(lines, truncateCells("  "+dim(lineBreaks.Replace(item.label)), width))
 			continue
 		}
 		shortcut++
@@ -516,14 +523,14 @@ func (m model) menuLines(width int) []string {
 		if shortcut <= 9 {
 			key = fmt.Sprintf("%d. ", shortcut)
 		}
-		line := truncateCells(prefix+key+item.label, width)
+		line := truncateCells(prefix+key+lineBreaks.Replace(item.label), width)
 		if i == m.menuIndex {
 			line = selectedMenuLineStyle(width, palette).Render(padCells(line, width))
 		}
 		lines = append(lines, line)
 	}
 	footer := "Enter/1-9 run  Esc close"
-	if len(m.menuItems) > visible {
+	if end-start < len(m.menuItems) {
 		footer = fmt.Sprintf("%s  Pg page  %d-%d/%d", footer, start+1, end, len(m.menuItems))
 	}
 	lines = append(lines, "", dim(footer))
@@ -652,6 +659,12 @@ func (m model) preferredMenuWidth() int {
 		width = max(width, lipgloss.Width(item.label)+8)
 	}
 	return width
+}
+
+func (m model) menuRange() (int, int) {
+	visible := m.menuVisibleCount()
+	start := clampInt(m.menuOff, 0, max(0, len(m.menuItems)-visible))
+	return start, min(len(m.menuItems), start+visible)
 }
 
 func (m model) menuVisibleCount() int {

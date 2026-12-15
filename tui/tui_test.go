@@ -2013,6 +2013,63 @@ func TestRightClickPlacesFloatingMenu(t *testing.T) {
 	}
 }
 
+func renderedMenuRow(t *testing.T, m model, label string) int {
+	t.Helper()
+	for y, line := range strings.Split(stripANSI(m.View()), "\n") {
+		if strings.Contains(line, label) {
+			return y
+		}
+	}
+	t.Fatalf("menu label %q is not visible", label)
+	return -1
+}
+
+func TestResizedSortMenuTargetsVisibleRows(t *testing.T) {
+	m := newModel(Options{Items: []Item{{Title: "fixture"}}})
+	m.openSortMenuFor(focusRows)
+	m.placeFloatingMenu(6, 3)
+	for _, height := range []int{7, 8, 14, 30} {
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+		m = updated.(model)
+		r := m.menuRect
+		points := [][2]int{{r.x + 2, r.y}, {r.x + 2, r.y + 1}, {r.x + 2, r.y + r.h - 1}}
+		if height >= 14 {
+			y := renderedMenuRow(t, m, "Default")
+			points = append(points, [2]int{r.x, y}, [2]int{r.x + r.w - 1, y})
+			selected, _ := m.Update(tea.MouseMsg{X: r.x + 2, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+			if selected.(model).sortMode != sortDefault {
+				t.Fatal("click did not apply the displayed sort")
+			}
+		}
+		for _, point := range points {
+			for _, event := range []tea.MouseMsg{
+				{X: point[0], Y: point[1], Button: tea.MouseButtonNone, Action: tea.MouseActionMotion},
+				{X: point[0], Y: point[1], Button: tea.MouseButtonLeft, Action: tea.MouseActionPress},
+			} {
+				updated, cmd := m.Update(event)
+				got := updated.(model)
+				if cmd != nil || !got.menuOpen || got.menuIndex != m.menuIndex || got.sortMode != m.sortMode {
+					t.Fatalf("height %d: non-item point %v selected a menu item", height, point)
+				}
+			}
+		}
+	}
+}
+
+func TestInlineMenuClickMatchesScrolledView(t *testing.T) {
+	m := newModel(Options{Items: []Item{{Title: "fixture", Detail: strings.Repeat("line\n", 50)}}})
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 28})
+	m = updated.(model)
+	m.detailView.YOffset = 9
+	m.openSortMenuFor(focusRows)
+	y := renderedMenuRow(t, m, "Default")
+	area := m.layout().detail
+	updated, _ = m.Update(tea.MouseMsg{X: area.x + 4, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if updated.(model).sortMode != sortDefault {
+		t.Fatal("inline click did not select the visible sort")
+	}
+}
+
 func TestMouseClickUsesFloatingMenuOffset(t *testing.T) {
 	m := newModel(Options{Title: "archive", Items: []Item{{Title: "alpha"}}})
 	m.width = 140
@@ -2028,7 +2085,7 @@ func TestMouseClickUsesFloatingMenuOffset(t *testing.T) {
 
 	updated, cmd := m.Update(tea.MouseMsg{
 		X:      m.menuRect.x + 2,
-		Y:      m.menuRect.y + 3,
+		Y:      renderedMenuRow(t, m, "Item 5"),
 		Button: tea.MouseButtonLeft,
 		Action: tea.MouseActionPress,
 	})
@@ -2060,7 +2117,7 @@ func TestMouseMotionHoversFloatingMenuItems(t *testing.T) {
 
 	updated, _ := m.Update(tea.MouseMsg{
 		X:      m.menuRect.x + 2,
-		Y:      m.menuRect.y + 5,
+		Y:      renderedMenuRow(t, m, "Item 3"),
 		Button: tea.MouseButtonNone,
 		Action: tea.MouseActionMotion,
 	})
@@ -2072,7 +2129,7 @@ func TestMouseMotionHoversFloatingMenuItems(t *testing.T) {
 
 	updated, _ = m.Update(tea.MouseMsg{
 		X:      m.menuRect.x + 2,
-		Y:      m.menuRect.y + 6,
+		Y:      renderedMenuRow(t, m, "Item 4"),
 		Button: tea.MouseButtonRight,
 		Action: tea.MouseActionMotion,
 	})
