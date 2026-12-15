@@ -45,8 +45,8 @@ type turboVecResponse struct {
 }
 
 type turboVecResult struct {
-	Index int     `json:"index"`
-	Score float64 `json:"score"`
+	Index *int     `json:"index"`
+	Score *float64 `json:"score"`
 }
 
 func turboVecSearch[T any](ctx context.Context, query []float32, candidates []SearchCandidate[T], opts SearchOptions[T]) ([]SearchResult[T], error) {
@@ -124,19 +124,23 @@ func turboVecSearch[T any](ctx context.Context, query []float32, candidates []Se
 	out := make([]SearchResult[T], 0, min(len(response.Results), opts.Limit))
 	seen := make(map[int]struct{}, len(response.Results))
 	for _, result := range response.Results {
-		if result.Index < 0 || result.Index >= len(indexed) {
-			return nil, fmt.Errorf("turbovec returned candidate index %d outside 0..%d", result.Index, len(indexed)-1)
+		if result.Index == nil || result.Score == nil {
+			return nil, errors.New("turbovec result requires an index and score")
 		}
-		if _, ok := seen[result.Index]; ok {
-			return nil, fmt.Errorf("turbovec returned duplicate candidate index %d", result.Index)
+		index, score := *result.Index, *result.Score
+		if index < 0 || index >= len(indexed) {
+			return nil, fmt.Errorf("turbovec returned candidate index %d outside 0..%d", index, len(indexed)-1)
 		}
-		seen[result.Index] = struct{}{}
-		if !validScore(result.Score, opts.MinScore) {
+		if _, ok := seen[index]; ok {
+			return nil, fmt.Errorf("turbovec returned duplicate candidate index %d", index)
+		}
+		seen[index] = struct{}{}
+		if !validScore(score, opts.MinScore) {
 			continue
 		}
 		out = append(out, SearchResult[T]{
-			Item:  indexed[result.Index].Item,
-			Score: result.Score,
+			Item:  indexed[index].Item,
+			Score: score,
 		})
 	}
 	sortSearchResults(out, opts.TieLess)
@@ -238,6 +242,9 @@ func runTurboVec(ctx context.Context, opts TurboVecOptions, request turboVecRequ
 	var response turboVecResponse
 	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
 		return turboVecResponse{}, fmt.Errorf("decode turbovec response: %w", err)
+	}
+	if response.Results == nil {
+		return turboVecResponse{}, errors.New("turbovec response requires a results array")
 	}
 	return response, nil
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject incomplete TurboVec bridge responses before a missing index or score can select the wrong candidate.
+
 - Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
 
 - Preserve transport and cancellation errors encountered while verifying the end of a preservation chunk.

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -127,6 +128,11 @@ func TestSearchTurboVecRejectsBadBridgeResults(t *testing.T) {
 	}{
 		{name: "duplicate", want: "duplicate"},
 		{name: "out-of-range", want: "outside"},
+		{name: `raw:{"results":[{"score":0.8}]}`, want: "index and score"},
+		{name: `raw:{"results":[{"index":0,"score":null}]}`, want: "index and score"},
+		{name: `raw:{"results":[null]}`, want: "index and score"},
+		{name: `raw:{}`, want: "results array"},
+		{name: `raw:{"results":null}`, want: "results array"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CRAWLKIT_TEST_TURBOVEC_HELPER", tc.name)
@@ -142,6 +148,24 @@ func TestSearchTurboVecRejectsBadBridgeResults(t *testing.T) {
 			})
 			require.ErrorContains(t, err, tc.want)
 		})
+	}
+}
+
+func TestSearchTurboVecAcceptsExplicitZeroAndEmptyResults(t *testing.T) {
+	query := []float32{1, 0, 0, 0, 0, 0, 0, 0}
+	for _, tc := range []struct {
+		reply string
+		count int
+	}{{`{"results":[]}`, 0}, {`{"results":[{"index":0,"score":0}]}`, 1}} {
+		t.Setenv("CRAWLKIT_TEST_TURBOVEC_HELPER", "raw:"+tc.reply)
+		got, err := Search(t.Context(), query, []SearchCandidate[string]{{Item: "first", Vector: query}},
+			SearchOptions[string]{Backend: BackendTurboVec, Limit: 1,
+				TurboVec: TurboVecOptions{Command: []string{os.Args[0], "-test.run=TestTurboVecHelperProcess", "--"}}})
+		require.NoError(t, err)
+		require.Len(t, got, tc.count)
+		if len(got) > 0 && (got[0].Item != "first" || got[0].Score != 0) {
+			t.Fatalf("unexpected zero result %+v", got)
+		}
 	}
 }
 
@@ -269,20 +293,27 @@ func TestTurboVecHelperProcess(t *testing.T) {
 	for _, vector := range request.Vectors {
 		requireUnitVector(vector)
 	}
+	if raw, ok := strings.CutPrefix(mode, "raw:"); ok {
+		if _, err := os.Stdout.WriteString(raw); err != nil {
+			panic(err)
+		}
+		os.Exit(0)
+	}
+	result := func(index int, score float64) turboVecResult { return turboVecResult{Index: &index, Score: &score} }
 	response := turboVecResponse{}
 	switch mode {
 	case "normal", "sleep":
 		if len(request.Vectors) == 1 {
-			response.Results = []turboVecResult{{Index: 0, Score: 0.9}}
+			response.Results = []turboVecResult{result(0, 0.9)}
 		} else {
-			response.Results = []turboVecResult{{Index: 1, Score: 0.9}, {Index: 0, Score: 0.8}}
+			response.Results = []turboVecResult{result(1, 0.9), result(0, 0.8)}
 		}
 	case "unsorted":
-		response.Results = []turboVecResult{{Index: 2, Score: 0.2}, {Index: 1, Score: 1}, {Index: 0, Score: 1}}
+		response.Results = []turboVecResult{result(2, 0.2), result(1, 1), result(0, 1)}
 	case "duplicate":
-		response.Results = []turboVecResult{{Index: 0, Score: 1}, {Index: 0, Score: 0.9}}
+		response.Results = []turboVecResult{result(0, 1), result(0, 0.9)}
 	case "out-of-range":
-		response.Results = []turboVecResult{{Index: 99, Score: 1}}
+		response.Results = []turboVecResult{result(99, 1)}
 	default:
 		panic("unknown helper mode")
 	}
