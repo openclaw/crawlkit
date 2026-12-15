@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names.
+- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names. Each candidate ciphertext is checked once per expected digest and length during a locked refresh.
 
 - Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
 
