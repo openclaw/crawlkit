@@ -1344,6 +1344,11 @@ func TestMirrorUsesRequestedRepositoryFromGitHook(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", caller.RepoPath)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
 	t.Setenv("GIT_COMMON_DIR", gitDir)
+	t.Chdir(target.RepoPath)
+	ambient, err := ResolveCommit(ctx, Options{}, "HEAD")
+	if err != nil || ambient != other {
+		t.Fatalf("ambient HEAD = %s, want calling repository %s: %v", ambient, other, err)
+	}
 	got, err := ResolveCommit(ctx, target, "HEAD")
 	if err != nil || got != want {
 		t.Fatalf("resolved %s, want target %s: %v", got, want, err)
@@ -1358,6 +1363,47 @@ func TestMirrorUsesRequestedRepositoryFromGitHook(t *testing.T) {
 		tags, err := TagsAt(ctx, tc.opts, "HEAD")
 		if err != nil || (len(tags) == 1 && tags[0] == "fixture-target") != tc.want {
 			t.Fatalf("unexpected tags %v, error %v", tags, err)
+		}
+	}
+}
+
+func TestMirrorReadsReplacementHistoryInRequestedRepository(t *testing.T) {
+	ctx := t.Context()
+	opts := Options{RepoPath: t.TempDir()}
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, contents := range []string{"original", "replacement"} {
+		if err := os.WriteFile(filepath.Join(opts.RepoPath, "record"), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Commit(ctx, opts, contents); err != nil {
+			t.Fatal(err)
+		}
+		ref, err := ResolveCommit(ctx, opts, "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, ref)
+	}
+	if err := run(ctx, opts.RepoPath, "git", "replace", refs[0], refs[1]); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
+	body, _, err := ReadFileAt(ctx, opts, refs[0], "record")
+	if err != nil || string(body) != "replacement" {
+		t.Fatalf("replacement contents = %q, error %v", body, err)
+	}
+}
+
+func TestMirrorRepositoryVariableNames(t *testing.T) {
+	if got := repositoryVariable("git_dir=fixture"); got != (runtime.GOOS == "windows") {
+		t.Fatalf("lowercase repository variable filtered = %t", got)
+	}
+	for _, entry := range []string{"GIT_TRACE=1", "GIT_CONFIG_COUNT=0", "GIT_AUTHOR_NAME=fixture"} {
+		if repositoryVariable(entry) {
+			t.Fatalf("filtered ordinary configuration %q", entry)
 		}
 	}
 }
