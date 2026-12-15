@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply runtime directory and database defaults to whitespace-only paths on the first configuration load.
+
 - Keep concurrent schema version updates from overwriting a newer version with an older one.
 
 - Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.

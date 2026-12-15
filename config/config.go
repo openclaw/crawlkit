@@ -149,16 +149,16 @@ func ApplyRuntimeDefaults(cfg *RuntimeConfig, defaults RuntimeConfig) {
 	if cfg.Version == 0 {
 		cfg.Version = defaults.Version
 	}
-	if cfg.DBPath == "" {
+	if strings.TrimSpace(cfg.DBPath) == "" {
 		cfg.DBPath = defaults.DBPath
 	}
-	if cfg.CacheDir == "" {
+	if strings.TrimSpace(cfg.CacheDir) == "" {
 		cfg.CacheDir = defaults.CacheDir
 	}
-	if cfg.LogDir == "" {
+	if strings.TrimSpace(cfg.LogDir) == "" {
 		cfg.LogDir = defaults.LogDir
 	}
-	if cfg.ShareDir == "" {
+	if strings.TrimSpace(cfg.ShareDir) == "" {
 		cfg.ShareDir = defaults.ShareDir
 	}
 	cfg.DBPath = ExpandHome(cfg.DBPath)
