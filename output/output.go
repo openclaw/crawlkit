@@ -84,7 +84,27 @@ func validLogLabel(label string) bool {
 }
 
 func IsUsage(err error) bool {
-	var ptr *UsageError
-	var value UsageError
-	return errors.As(err, &ptr) || errors.As(err, &value)
+	for err != nil {
+		switch err.(type) {
+		case UsageError, *UsageError:
+			return true
+		}
+		if as, ok := err.(interface{ As(any) bool }); ok {
+			var value UsageError
+			var ptr *UsageError
+			if as.As(&value) || as.As(&ptr) {
+				return true
+			}
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, child := range joined.Unwrap() {
+				if IsUsage(child) {
+					return true
+				}
+			}
+			return false
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"testing"
 )
 
@@ -59,5 +60,25 @@ func TestIsUsageRecognizesPointerAndValue(t *testing.T) {
 	}
 	if IsUsage(cause) || IsUsage(nil) {
 		t.Fatal("classified unrelated or absent error as a usage failure")
+	}
+}
+
+type reportedUsage struct{}
+
+func (reportedUsage) Error() string { return "reported usage" }
+func (reportedUsage) As(target any) bool {
+	value, ok := target.(*UsageError)
+	if ok {
+		*value = UsageError{}
+	}
+	return ok
+}
+
+func TestIsUsageStopsAtFirstMatchingNode(t *testing.T) {
+	for _, first := range []error{UsageError{}, &UsageError{}, reportedUsage{}} {
+		err := errors.Join(first, (*fs.PathError)(nil))
+		if !IsUsage(err) {
+			t.Fatalf("missed usage classification for %T", first)
+		}
 	}
 }
