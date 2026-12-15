@@ -63,7 +63,7 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve sidecar target: %w", err)
 	}
-	overlap, err := pathsOverlap(sourceRoot, targetRoot)
+	overlap, err := pathsOverlap(sourceRoot, targetRoot, os.Stat)
 	if err != nil {
 		return nil, fmt.Errorf("compare sidecar directories: %w", err)
 	}
@@ -307,32 +307,53 @@ func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct
 	})
 }
 
-func pathsOverlap(left, right string) (bool, error) {
-	if found, err := pathContains(left, right); found || err != nil {
-		return found, err
-	}
-	return pathContains(right, left)
-}
-
-// The inputs are resolved absolute directories. A volume can give an ancestor
-// several equivalent spellings even after its symlinks have been resolved.
-func pathContains(parent, child string) (bool, error) {
-	wanted, err := os.Stat(parent)
+// Both paths are resolved absolute directories. Walk the deeper path first
+// so siblings meet at their common ancestor without querying its parents.
+func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (bool, error) {
+	leftRoot, err := stat(left)
 	if err != nil {
 		return false, err
 	}
+	rightRoot, err := stat(right)
+	if err != nil {
+		return false, err
+	}
+	type lineage struct {
+		names []string
+		info  os.FileInfo
+	}
+	a := lineage{sidecarAncestors(left), leftRoot}
+	b := lineage{sidecarAncestors(right), rightRoot}
 	for {
-		dir, err := os.Stat(child)
+		if os.SameFile(a.info, rightRoot) || os.SameFile(b.info, leftRoot) {
+			return true, nil
+		}
+		if os.SameFile(a.info, b.info) {
+			return false, nil
+		}
+		next := &a
+		if len(b.names) > len(a.names) {
+			next = &b
+		}
+		if len(next.names) == 1 {
+			return false, nil
+		}
+		next.names = next.names[1:]
+		next.info, err = stat(next.names[0])
 		if err != nil {
 			return false, err
 		}
-		if os.SameFile(wanted, dir) {
-			return true, nil
+	}
+}
+
+func sidecarAncestors(dir string) []string {
+	var names []string
+	for {
+		names = append(names, dir)
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return names
 		}
-		next := filepath.Dir(child)
-		if next == child {
-			return false, nil
-		}
-		child = next
+		dir = parent
 	}
 }
