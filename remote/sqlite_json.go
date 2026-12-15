@@ -99,6 +99,9 @@ func (c *sqliteBundleJSONSizeCounter) addValue(value reflect.Value, depth int) e
 	}
 	if value.Type() == jsonNumberType {
 		number := value.String()
+		if number == "" {
+			number = "0" // encoding/json represents a zero-value Number as 0.
+		}
 		if !validJSONNumber(number) {
 			return fmt.Errorf("json: invalid number literal %q", number)
 		}

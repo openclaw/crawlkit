@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.
+
 - Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
 
 - Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
