@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report cancellation and Git lookup failures during write sync before an archive branch can be mistaken for a local-only branch.
+
 - Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.
 
 - Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.

@@ -180,6 +180,23 @@ func gitNames(out string) []string {
 	return strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
 }
 
+// With --quiet, an unresolved name exits with status 1 and no diagnostic.
+// Operational errors and broken-reference warnings must reach the caller.
+func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
+	out, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", "--quiet", ref)
+	if canceled := ctx.Err(); canceled != nil {
+		return false, canceled
+	}
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && strings.TrimSpace(out) == "" {
+		return false, nil
+	}
+	return false, fmt.Errorf("resolve git ref %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
+}
+
 func syncBranchForWrite(ctx context.Context, opts Options) error {
 	remotes, err := output(ctx, opts.RepoPath, opts.Git, "remote")
 	if err != nil {
@@ -192,11 +209,16 @@ func syncBranchForWrite(ctx context.Context, opts Options) error {
 		return err
 	}
 	remoteRef := "refs/remotes/origin/" + opts.Branch
-	if _, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", remoteRef); err != nil {
-		return nil
+	remoteExists, err := refExists(ctx, opts, remoteRef)
+	if err != nil || !remoteExists {
+		return err
 	}
 	localRef := "refs/heads/" + opts.Branch
-	if _, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", localRef); err != nil {
+	localExists, err := refExists(ctx, opts, localRef)
+	if err != nil {
+		return err
+	}
+	if !localExists {
 		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
 	}
 	if err := run(ctx, opts.RepoPath, opts.Git, "checkout", opts.Branch); err != nil {
