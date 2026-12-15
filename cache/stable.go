@@ -135,7 +135,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	if tmp == "" {
 		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
 	}
-	selected := stableStageAnchor(tmp)
+	absolute, selected := stableStagePaths(tmp)
 	removeDir := os.RemoveAll
 	if setupErr != nil {
 		// The stage was created, but its mode or ACL could not be established.
@@ -177,7 +177,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			}
 			continue
 		}
-		reportDir, copies := stableReportPaths(tmp, selected, copies)
+		reportDir, copies := stableReportPaths(tmp, copies, selected, absolute)
 		if opts.Verify != nil {
 			if err := opts.Verify(ctx, copies); err != nil {
 				return "", nil, remove, err
@@ -195,49 +195,57 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 // Bind a relative spelling to the starting directory and remember a physical
 // path for cleanup before any callbacks can change cwd or retarget a symlink.
 // A short literal spelling can still work when path expansion fails.
-func stableStageAnchor(dir string) string {
+func stableStagePaths(dir string) (absolute, physical string) {
 	if runtime.GOOS == "windows" {
-		return dir
+		return dir, dir
 	}
 	selected, err := os.Stat(dir)
 	if err != nil {
-		return dir
+		return dir, dir
 	}
 	same := func(path string) bool {
 		info, err := os.Stat(path)
 		return err == nil && os.SameFile(selected, info)
 	}
+	absolute = dir
 	if !filepath.IsAbs(dir) {
 		if cwd, err := syscall.Getwd(); err == nil {
-			absolute := strings.TrimRight(cwd, "/") + "/" + dir
-			if same(absolute) {
-				dir = absolute
+			candidate := strings.TrimRight(cwd, "/") + "/" + dir
+			if same(candidate) {
+				absolute = candidate
 			}
 		}
 	}
-	physical, err := filepath.EvalSymlinks(dir)
+	physical, err = filepath.EvalSymlinks(absolute)
 	if err == nil && same(physical) {
-		return physical
+		return absolute, physical
 	}
-	return dir
+	return absolute, absolute
 }
 
-// Keep the literal prefix when the expanded path would make any copy unusable.
-func stableReportPaths(dir, resolved string, copies []string) (string, []string) {
-	if dir == resolved {
-		return dir, copies
-	}
-	if len(copies) == 0 {
-		return resolved, copies
-	}
-	result := make([]string, len(copies))
-	for i, path := range copies {
-		result[i] = pathjoin.Under(resolved, filepath.Base(path))
-		if _, err := os.Lstat(result[i]); err != nil {
+// Return one usable prefix for every copy. The absolute spelling through a
+// short alias can fit even when the fully expanded pathname does not.
+func stableReportPaths(dir string, copies []string, physical, absolute string) (string, []string) {
+	for _, prefix := range []string{physical, absolute} {
+		if prefix == dir {
 			return dir, copies
 		}
+		if len(copies) == 0 {
+			return prefix, copies
+		}
+		paths := make([]string, 0, len(copies))
+		for _, copyPath := range copies {
+			path := pathjoin.Under(prefix, filepath.Base(copyPath))
+			if _, err := os.Lstat(path); err != nil {
+				break
+			}
+			paths = append(paths, path)
+		}
+		if len(paths) == len(copies) {
+			return prefix, paths
+		}
 	}
-	return resolved, result
+	return dir, copies
 }
 
 type stableSource struct {

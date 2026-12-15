@@ -126,7 +126,8 @@ func TestStableCopyThroughShortAliasOfDeepDirectory(t *testing.T) {
 	assertEmptyDir(t, dir)
 }
 
-func TestStableCopyWithLongMemberFromDeepWorkingDirectory(t *testing.T) {
+func stableDeepDirectory(t *testing.T) (string, string) {
+	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +140,11 @@ func TestStableCopyWithLongMemberFromDeepWorkingDirectory(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(cwd, "copies"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return base, cwd
+}
+
+func TestStableCopyWithLongMemberFromDeepWorkingDirectory(t *testing.T) {
+	base, cwd := stableDeepDirectory(t)
 	t.Chdir(cwd)
 	name := strings.Repeat("s", 160)
 	writeFile(t, name, "saved")
@@ -154,4 +160,31 @@ func TestStableCopyWithLongMemberFromDeepWorkingDirectory(t *testing.T) {
 	t.Chdir(base)
 	cleanup()
 	assertEmptyDir(t, filepath.Join(cwd, "copies"))
+}
+
+func TestStableCopyKeepsShortAbsoluteAliasAfterChdir(t *testing.T) {
+	base, deep := stableDeepDirectory(t)
+	relative, err := filepath.Rel(base, deep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := filepath.Join(base, "short")
+	if err := os.Symlink(relative, short); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	name := strings.Repeat("s", 160)
+	writeFile(t, name, "bytes")
+	path, cleanup, err := CopyStable(t.Context(), name, StableOptions{TempDir: filepath.Join(filepath.Base(short), "copies")})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "bytes" {
+		t.Fatalf("reopen after chdir = %q, %v", data, err)
+	}
+	cleanup()
+	assertEmptyDir(t, filepath.Join(short, "copies"))
 }
