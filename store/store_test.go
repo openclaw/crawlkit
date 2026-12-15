@@ -911,9 +911,6 @@ func TestOpenReadOnlyAnonymousMemory(t *testing.T) {
 }
 
 func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX logical working directory")
-	}
 	ctx := context.Background()
 	root := t.TempDir()
 	original, next := filepath.Join(root, "original"), filepath.Join(root, "next")
@@ -930,9 +927,20 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 		}
 	}
 	link := filepath.Join(root, "current")
-	if err := os.Symlink(original, link); err != nil {
-		t.Fatal(err)
+	connect := func(target string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			// Use fixed command arguments in the temporary directory.
+			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "current", filepath.Base(target))
+			cmd.Dir = root
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("create test junction: %v: %s", err, out)
+			}
+		} else if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
 	}
+	connect(original)
 	t.Chdir(link)
 	t.Setenv("PWD", link)
 	st, err := Open(ctx, Options{Path: "db"})
@@ -945,12 +953,11 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ro.Close()
+	t.Chdir(root)
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(next, link); err != nil {
-		t.Fatal(err)
-	}
+	connect(next)
 	for _, opened := range []*Store{st, ro} {
 		opened.DB().SetMaxIdleConns(0)
 		got, err := opened.SchemaVersion(ctx)
