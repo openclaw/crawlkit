@@ -717,6 +717,18 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 			return fmt.Errorf("restore name %q aliases previously restored %q", name, previous)
 		}
 	}
+	// Windows can retain a directory timestamp across a case-only rename.
+	// Ask for the selected entry's current spelling before trusting any listing.
+	if runtime.GOOS == "windows" {
+		stored, err := storedLeaf(backupEntry{path, info})
+		if err != nil {
+			return err
+		}
+		if stored != name {
+			return fmt.Errorf("restore path aliases a different directory entry: %s", path)
+		}
+		return nil
+	}
 	if !listing.names[name] && !listing.complete {
 		entries, err := os.ReadDir(parent)
 		if err != nil {

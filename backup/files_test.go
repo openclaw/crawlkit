@@ -767,8 +767,23 @@ func TestRestoreDirectoryRefreshesRenamedEntries(t *testing.T) {
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(old, lower); err != nil {
+	before, err := os.Stat(root)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Make the change in spelling unambiguous even if the volume treats
+	// renaming a file directly onto its case alias as a no-op.
+	intermediate := filepath.Join(root, "intermediate")
+	if err := os.Rename(old, intermediate); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(intermediate, lower); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if err := os.Chtimes(root, before.ModTime(), before.ModTime()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := d.target("Photo"); err == nil {
 		t.Fatal("cached spelling allowed an alias after a rename")
