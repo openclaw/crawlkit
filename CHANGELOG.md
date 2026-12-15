@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report an embedding conversion error when a finite response coordinate overflows the binary32 vector representation.
+
 - Reject null embedding coordinates from compatible and Ollama responses before they can become zero-valued vector entries.
 
 - Keep exhausted worker claims terminal when the persisted attempt count reaches the largest supported integer and preserve that count during the terminal write.

@@ -80,9 +80,13 @@ func (p *openAICompatibleProvider) Embed(ctx context.Context, inputs []string) (
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
+	vectors32, err := convertVectors[float32](vectors)
+	if err != nil {
+		return EmbeddingBatch{}, err
+	}
 	model := response.Model
 	if model == "" {
 		model = p.model
 	}
-	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: convertVectors[float32](vectors), Vectors64: vectors}, nil
+	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: vectors32, Vectors64: vectors}, nil
 }
