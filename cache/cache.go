@@ -78,7 +78,7 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("open source: %w", err)
 	}
 	defer src.Close()
-	tmp, err := os.CreateTemp(directory, "."+filepath.Base(target)+".tmp-")
+	tmp, err := os.CreateTemp(directory, ".capture-")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create snapshot: %w", err)
 	}

@@ -117,3 +117,32 @@ func TestSnapshotFileUsesSelectedDirectory(t *testing.T) {
 	}
 	assertEmptyDir(t, neighbor)
 }
+
+func TestLongCaptureNamesDoNotLimitStaging(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.db")
+	writeFile(t, source, "main")
+	writeFile(t, source+"-wal", "wal")
+	name := strings.Repeat("x", 249)
+	probe := filepath.Join(dir, name+"-wal")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		t.Skipf("filesystem does not support this fixture's final name: %v", err)
+	}
+	if err := os.Remove(probe); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("sqlite", func(t *testing.T) {
+		s, err := SnapshotSQLite(SQLiteSnapshotOptions{
+			SourcePath: source, DestinationDir: dir, Name: name,
+		})
+		if err != nil || len(s.Files) != 2 {
+			t.Fatalf("long SQLite bundle: %v, %v", s.Files, err)
+		}
+	})
+	t.Run("file", func(t *testing.T) {
+		s, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: dir, Name: name[:232]})
+		if err != nil || len(filepath.Base(s.Path)) != 249 {
+			t.Fatalf("long file capture: %q, %v", s.Path, err)
+		}
+	})
+}

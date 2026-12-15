@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support long file and SQLite capture names when their final filenames fit the filesystem.
+
 - Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. Replacing an existing bundle requires listing the destination directory.
 
 - Preserve the directories selected by sidecar SourceDir and RootDir when an absolute or relative path traverses a symlink before a parent component.

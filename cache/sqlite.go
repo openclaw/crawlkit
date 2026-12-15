@@ -264,7 +264,7 @@ func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error
 	if maxBytes > 0 && info.Size() > maxBytes {
 		return 0, false, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".part-")
 	if err != nil {
 		return 0, false, fmt.Errorf("create sqlite snapshot: %w", err)
 	}
