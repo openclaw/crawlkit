@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh row counts and table names when a backup reuses a verified encrypted shard.
+
 - Use the selected POSIX archive directory consistently for backup manifests, writer locks, encrypted objects and stale-shard cleanup.
 
 - Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
