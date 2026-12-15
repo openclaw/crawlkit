@@ -694,6 +694,29 @@ drop table previous_things;`)
 	}
 }
 
+func TestImportPreservesEmptyDeleteTablesBackingArray(t *testing.T) {
+	ctx := t.Context()
+	st := openThingsStore(t, ctx, "archive.db")
+	defer st.Close()
+	root := t.TempDir()
+	if _, err := Export(ctx, ExportOptions{DB: st.DB(), RootDir: root, Tables: []string{"things"}}); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, st.DB(), "insert into things values ('local', 'data')")
+
+	tables := []string{"retained"}
+	if _, err := Import(ctx, ImportOptions{DB: st.DB(), RootDir: root, DeleteTables: tables[:0]}); err != nil {
+		t.Fatal(err)
+	}
+	if tables[0] != "retained" {
+		t.Fatalf("Import overwrote the caller's table name with %q", tables[0])
+	}
+	var rows int
+	if err := st.DB().QueryRowContext(ctx, "select count(*) from things").Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("default import left %d rows, %v", rows, err)
+	}
+}
+
 func TestImportHooks(t *testing.T) {
 	ctx := context.Background()
 	src, err := store.Open(ctx, store.Options{

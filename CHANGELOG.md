@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
+
 - Report filesystem errors when checking mirror repository metadata before starting a clone or initializing a repository.
 
 - Reject tree and commit objects when reading a historical file, including directories and submodule commits.

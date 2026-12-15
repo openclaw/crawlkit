@@ -32,8 +32,9 @@ func Import(ctx context.Context, opts ImportOptions) (Manifest, error) {
 	}
 	deleteTables := opts.DeleteTables
 	if len(deleteTables) == 0 {
-		for _, table := range manifest.Tables {
-			deleteTables = append(deleteTables, table.Name)
+		deleteTables = make([]string, len(manifest.Tables))
+		for i, table := range manifest.Tables {
+			deleteTables[i] = table.Name
 		}
 	}
 	tx, err := opts.DB.BeginTx(ctx, nil)
