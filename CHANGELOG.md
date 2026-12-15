@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the selected POSIX directory when deriving config, database, cache, log and share paths from a base containing a symlink followed by `..`.
+
 - Recognize wrapped and joined pointer forms of output usage errors.
 
 - Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
