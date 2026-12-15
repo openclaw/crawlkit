@@ -486,6 +486,53 @@ func TestRefreshPrefersSameTableOverLegacyRename(t *testing.T) {
 	}
 }
 
+func TestRefreshReassignsLegacyCiphertextAfterTableChange(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			record := Shard{Table: "a", Path: "data/items.age", Rows: []int{7}}
+			prior, err := WriteSnapshot(t.Context(), cfg, []Shard{record, record}, Manifest{})
+			profileOK(t, err)
+			if len(prior.Shards) != 2 || prior.Shards[0].Path == prior.Shards[1].Path {
+				t.Fatal("expected two distinct ciphertexts")
+			}
+			// A legacy archive can contain a literal path alongside a generated one.
+			profileOK(t, os.Rename(filepath.Join(cfg.Repo, prior.Shards[0].Path), filepath.Join(cfg.Repo, record.Path)))
+			prior.Shards[0].Path = record.Path
+			generated := prior.Shards[1].Path
+			sort.Slice(prior.Shards, func(i, j int) bool { return prior.Shards[i].Path < prior.Shards[j].Path })
+			profileOK(t, writeManifest(t.Context(), cfg.Repo, prior))
+			before := publishedFiles(t, cfg.Repo)
+			delete(before, "manifest.json")
+
+			renamed := record
+			renamed.Table = "b"
+			next, err := WriteSnapshot(t.Context(), cfg, []Shard{record, renamed}, prior)
+			profileOK(t, err)
+			want := map[string]string{"a": generated, "b": record.Path}
+			for _, entry := range next.Shards {
+				if want[entry.Table] != entry.Path {
+					t.Fatalf("table %q uses %q, want %q", entry.Table, entry.Path, want[entry.Table])
+				}
+				delete(want, entry.Table)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing assignments: %v", want)
+			}
+			after := publishedFiles(t, cfg.Repo)
+			delete(after, "manifest.json")
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("refresh replaced reusable ciphertext")
+			}
+			rows, err := ReadSnapshot(cfg, next)
+			profileOK(t, err)
+			if len(rows) != 2 || string(rows[0].Plaintext) != "7\n" || string(rows[1].Plaintext) != "7\n" {
+				t.Fatal("refreshed rows did not reopen")
+			}
+		})
+	}
+}
+
 func TestRepairChecksEachDamagedDuplicateOnce(t *testing.T) {
 	cfg := publicationConfig(t)
 	shard := Shard{Table: "messages", Path: "data/shared.age", Rows: []int{7}}
