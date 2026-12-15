@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Retry a typed-nil worker failure as an unclassified handler error.
+
 - Keep finite cosine scores in range and return an exact unit score when searching for the query vector itself.
 
 - Place NaN scores after ordered scores in top-k and reciprocal-rank fusion results, preserving tie order.

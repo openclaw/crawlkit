@@ -346,7 +346,7 @@ func invoke[P, R any](ctx context.Context, handler Handler[P, R], jobs []Job[P])
 func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 	failure := &Failure{Code: "handler_failed"}
 	var classified *Failure
-	if errors.As(cause, &classified) {
+	if errors.As(cause, &classified) && classified != nil {
 		failure = classified
 	}
 	code := failure.Code
