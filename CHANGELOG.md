@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
+
 - Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
 
 - Preserve transport and cancellation errors encountered while verifying the end of a preservation chunk.

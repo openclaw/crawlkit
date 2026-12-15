@@ -4,6 +4,7 @@ package progress
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
 )
@@ -65,6 +66,7 @@ func (t *Tracker) Add(delta int64, attrs ...any) {
 	}
 	now := t.now()
 	t.mu.Lock()
+	delta = min(delta, math.MaxInt64-t.done)
 	done := clampDone(t.done+delta, t.total)
 	t.done = done
 	shouldLog := t.shouldLogLocked(done, now)

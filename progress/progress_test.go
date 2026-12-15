@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"math"
+	"math/big"
 	"strings"
 	"sync"
 	"testing"
@@ -103,4 +105,32 @@ func testLogger(out *bytes.Buffer) *slog.Logger {
 			return attr
 		},
 	}))
+}
+
+func TestTrackerAddSaturatesWithoutOverflow(t *testing.T) {
+	for _, total := range []int64{0, 10, math.MaxInt64} {
+		tracker := New(slog.New(slog.DiscardHandler), Options{Total: total})
+		for _, start := range []int64{0, 1, 9, math.MaxInt64 - 1, math.MaxInt64} {
+			for _, delta := range []int64{math.MinInt64, -1, 0, 1, 2, math.MaxInt64} {
+				tracker.Set(start)
+				before := tracker.current()
+				tracker.Add(delta)
+				// Compute the expected value without fixed-width addition.
+				sum := new(big.Int).Add(big.NewInt(before), big.NewInt(delta))
+				limit := int64(math.MaxInt64)
+				if total > 0 {
+					limit = total
+				}
+				want := int64(0)
+				if sum.Cmp(big.NewInt(limit)) > 0 {
+					want = limit
+				} else if sum.Sign() > 0 {
+					want = sum.Int64()
+				}
+				if got := tracker.current(); got != want {
+					t.Fatalf("total %d, %d + %d: got %d, want %d", total, before, delta, got, want)
+				}
+			}
+		}
+	}
 }
