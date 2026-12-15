@@ -306,7 +306,8 @@ func ensureDBFile(path string) error {
 	if path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir, _ := filepath.Split(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create sqlite dir: %w", err)
 	}
 	if _, err := os.Stat(path); err == nil {

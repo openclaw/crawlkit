@@ -751,3 +751,36 @@ func TestRelativePathsSelectOneDatabaseAcrossConnections(t *testing.T) {
 		t.Fatalf("unexpected second directory: %v", err)
 	}
 }
+
+func TestCreateDatabaseBelowSymlinkTraversal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX filesystem traversal")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	target := filepath.Join(root, "physical", "child")
+	if err := os.MkdirAll(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, "link"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(context.Background(), Options{Path: "link/../new/archive.db", Schema: "create table records(v)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := OpenReadOnly(context.Background(), "physical/new/archive.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if _, err := ro.Query(context.Background(), "select * from records"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("new"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created a directory in the lexical parent: %v", err)
+	}
+}
