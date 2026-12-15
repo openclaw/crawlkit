@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep staged SQLite bundles and their parts readable by the owner under restrictive process umasks.
+
 - Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change.
 
 - Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
