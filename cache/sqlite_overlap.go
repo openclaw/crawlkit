@@ -15,21 +15,71 @@ func checkSQLiteBundleNames(source, destination, name string) error {
 	if leaf != name+"-wal" && leaf != name+"-shm" && name != leaf+"-wal" && name != leaf+"-shm" {
 		return nil
 	}
-	if parent == "" {
-		parent = "."
-	}
-	from, err := os.Stat(parent)
+	same, err := sameSQLiteDir(parent, destination)
 	if err != nil {
-		return fmt.Errorf("stat sqlite source directory: %w", err)
+		return err
 	}
-	to, err := os.Stat(destination)
-	if err != nil {
-		return fmt.Errorf("stat sqlite destination directory: %w", err)
-	}
-	if os.SameFile(from, to) {
+	if same {
 		return fmt.Errorf("sqlite snapshot source %q and destination %q have overlapping bundle names", source, pathjoin.Under(destination, name))
 	}
 	return nil
+}
+
+// If a previously absent input sidecar would be created, it cannot be
+// identified by statting the source. Check its spelling against the staged
+// main in a fresh sibling directory on the destination filesystem.
+func checkSQLiteAbsentSidecars(source, target, staged string, inputs map[string]os.FileInfo) error {
+	sourceDir, leaf := filepath.Split(source)
+	targetDir, name := filepath.Split(target)
+	if leaf == name {
+		return nil
+	}
+	stageDir, _ := filepath.Split(staged)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if inputs[suffix] != nil {
+			continue
+		}
+		candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf+suffix))
+		if err != nil {
+			continue // No staged entry was observed under this spelling.
+		}
+		main, err := os.Lstat(staged)
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(main, candidate) {
+			continue
+		}
+		same, err := sameSQLiteDir(sourceDir, targetDir)
+		if err != nil {
+			return err
+		}
+		if same {
+			return fmt.Errorf("sqlite snapshot destination %q would create source sidecar %q", target, source+suffix)
+		}
+	}
+	return nil
+}
+
+func sameSQLiteDir(a, b string) (bool, error) {
+	if a == "" {
+		a = "."
+	}
+	if b == "" {
+		b = "."
+	}
+	if a == b {
+		return true, nil
+	}
+	left, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	right, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(left, right), nil
 }
 
 func checkSQLiteSourceEntries(source, target string, inputs map[string]os.FileInfo) error {
@@ -104,21 +154,9 @@ func sqliteSourceUsesEntry(source, target string, entry os.FileInfo) (bool, erro
 func sameSQLiteEntry(a, b string) (bool, error) {
 	ad, an := filepath.Split(a)
 	bd, bn := filepath.Split(b)
-	if ad != bd {
-		if ad == "" {
-			ad = "."
-		}
-		if bd == "" {
-			bd = "."
-		}
-		left, err := os.Stat(ad)
-		if err != nil {
-			return false, err
-		}
-		right, err := os.Stat(bd)
-		if err != nil || !os.SameFile(left, right) {
-			return false, err
-		}
+	same, err := sameSQLiteDir(ad, bd)
+	if err != nil || !same {
+		return false, err
 	}
 	if an == bn {
 		return true, nil

@@ -122,3 +122,24 @@ func TestSnapshotSQLitePreservesSourceUnderStoredSpelling(t *testing.T) {
 		t.Fatalf("remaining entries: %v, %v", entries, err)
 	}
 }
+
+func TestSnapshotSQLiteDoesNotInstallAnAliasedSourceSidecar(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "Input.db")
+	writeFile(t, source, "source")
+	if _, err := os.Stat(filepath.Join(dir, "input.db")); os.IsNotExist(err) {
+		t.Skip("distinct names on this filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-WAL", "-SHM"} {
+		_, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "input.db" + suffix})
+		if err == nil {
+			t.Fatalf("installed an alias of an absent source sidecar: %s", suffix)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "Input.db" {
+		t.Fatalf("remaining entries: %v, %v", entries, err)
+	}
+}
