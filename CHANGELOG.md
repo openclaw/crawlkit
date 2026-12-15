@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
+
 - Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
 
 - Honor cancellation during sidecar selection before replacing or pruning the selected file.
