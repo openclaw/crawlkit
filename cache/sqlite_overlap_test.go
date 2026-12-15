@@ -85,3 +85,40 @@ func TestSnapshotSQLiteCanReplaceIndependentHardlinkToSource(t *testing.T) {
 		t.Fatalf("capture = %q, %v", data, err)
 	}
 }
+
+func TestSnapshotSQLitePreservesSymlinkedSourceSidecar(t *testing.T) {
+	dir := t.TempDir()
+	original := filepath.Join(dir, "copy.db-wal")
+	writeFile(t, original, "source bytes")
+	source := filepath.Join(dir, "input")
+	if err := os.Symlink(filepath.Base(original), source); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "copy.db"})
+	if err == nil {
+		t.Fatal("accepted capture that removes the target of the source link")
+	}
+	data, err := os.ReadFile(source)
+	if err != nil || string(data) != "source bytes" {
+		t.Fatalf("source link no longer reads its file: %q, %v", data, err)
+	}
+}
+
+func TestSnapshotSQLitePreservesSourceUnderStoredSpelling(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "COPY.DB-WAL")
+	writeFile(t, source, "source bytes")
+	if _, err := os.Stat(filepath.Join(dir, "copy.db-wal")); os.IsNotExist(err) {
+		t.Skip("distinct names on this filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	_, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "copy.db"})
+	if err == nil {
+		t.Fatal("accepted a destination sidecar selecting the source")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "COPY.DB-WAL" {
+		t.Fatalf("remaining entries: %v, %v", entries, err)
+	}
+}

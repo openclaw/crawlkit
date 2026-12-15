@@ -111,19 +111,24 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 
 	result := SQLiteSnapshot{SourcePath: source, Path: pathjoin.Under(destination, name)}
 	copiedSuffixes := map[string]bool{}
+	inputs := map[string]os.FileInfo{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		size, copied, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes)
+		size, input, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes)
 		if err != nil {
 			return SQLiteSnapshot{}, err
 		}
-		if suffix == "" && !copied {
+		if suffix == "" && input == nil {
 			return SQLiteSnapshot{}, errors.New("sqlite source disappeared during capture")
 		}
-		if copied {
+		if input != nil {
+			inputs[suffix] = input
 			copiedSuffixes[suffix] = true
 			result.Files = append(result.Files, result.Path+suffix)
 			result.SizeBytes += size
 		}
+	}
+	if err := checkSQLiteSourceEntries(source, result.Path, inputs); err != nil {
+		return SQLiteSnapshot{}, err
 	}
 	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, copiedSuffixes)
 	if err != nil {
@@ -134,30 +139,6 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 		return result, fmt.Errorf("sqlite snapshot committed; staging cleanup failed: %w", err)
 	}
 	return result, nil
-}
-
-// A main file must not be installed over (or removed as) a sidecar of
-// the other bundle. Reserve even absent input sidecars for their database.
-func checkSQLiteBundleNames(source, destination, name string) error {
-	parent, leaf := filepath.Split(source)
-	if leaf != name+"-wal" && leaf != name+"-shm" && name != leaf+"-wal" && name != leaf+"-shm" {
-		return nil
-	}
-	if parent == "" {
-		parent = "."
-	}
-	from, err := os.Stat(parent)
-	if err != nil {
-		return fmt.Errorf("stat sqlite source directory: %w", err)
-	}
-	to, err := os.Stat(destination)
-	if err != nil {
-		return fmt.Errorf("stat sqlite destination directory: %w", err)
-	}
-	if os.SameFile(from, to) {
-		return fmt.Errorf("sqlite snapshot source %q and destination %q have overlapping bundle names", source, pathjoin.Under(destination, name))
-	}
-	return nil
 }
 
 func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {
@@ -308,29 +289,29 @@ func validateSQLitePath(path string) error {
 	return nil
 }
 
-func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error) {
+func copyOptionalFile(source, target string, maxBytes int64) (int64, os.FileInfo, error) {
 	in, err := os.Open(source) // #nosec G304 -- caller explicitly selects the local SQLite source.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return 0, false, nil
+			return 0, nil, nil
 		}
-		return 0, false, fmt.Errorf("open sqlite snapshot source: %w", err)
+		return 0, nil, fmt.Errorf("open sqlite snapshot source: %w", err)
 	}
 	defer in.Close()
 	info, err := in.Stat()
 	if err != nil {
-		return 0, false, fmt.Errorf("stat sqlite snapshot source: %w", err)
+		return 0, nil, fmt.Errorf("stat sqlite snapshot source: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return 0, false, fmt.Errorf("sqlite snapshot source is not a regular file: %s", source)
+		return 0, nil, fmt.Errorf("sqlite snapshot source is not a regular file: %s", source)
 	}
 	if maxBytes > 0 && info.Size() > maxBytes {
-		return 0, false, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
+		return 0, nil, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
 	}
 	parent, leaf := filepath.Split(target)
 	tmp, err := os.CreateTemp(parent, "."+leaf+".tmp-")
 	if err != nil {
-		return 0, false, fmt.Errorf("create sqlite snapshot: %w", err)
+		return 0, nil, fmt.Errorf("create sqlite snapshot: %w", err)
 	}
 	tmpPath := tmp.Name()
 	committed := false
@@ -341,7 +322,7 @@ func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error
 	}()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	copied, exceeded, err := copyLimited(tmp, in, maxBytes)
 	if err == nil && exceeded {
@@ -349,18 +330,18 @@ func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error
 	}
 	if err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := tmp.Close(); err != nil {
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := os.Rename(tmpPath, target); err != nil {
-		return 0, false, fmt.Errorf("commit sqlite snapshot: %w", err)
+		return 0, nil, fmt.Errorf("commit sqlite snapshot: %w", err)
 	}
 	committed = true
-	return copied, true, nil
+	return copied, info, nil
 }
