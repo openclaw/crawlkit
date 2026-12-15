@@ -336,16 +336,33 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 		if len(a.names) > 1 && len(b.names) > 1 && sameSidecarParent(a.names[1], b.names[1]) {
 			return false, nil
 		}
-		next := &a
+		next, origin, other, originInfo := &a, left, right, leftRoot
 		if len(b.names) > len(a.names) {
-			next = &b
+			next, origin, other, originInfo = &b, right, left, rightRoot
 		}
 		if len(next.names) == 1 {
 			return false, nil
 		}
 		next.names = next.names[1:]
-		next.info, err = stat(next.names[0])
-		if err != nil {
+		parent := next.names[0]
+		next.info, err = stat(parent)
+		if errors.Is(err, fs.ErrPermission) {
+			// If parent aliases the other root, the same suffix under that
+			// root must reach origin. This lookup uses accessible directories
+			// even when (for example) a share denies a stat of its root.
+			suffix, relErr := filepath.Rel(parent, origin)
+			if relErr != nil {
+				return false, relErr
+			}
+			alternate, lookupErr := stat(filepath.Join(other, suffix))
+			if lookupErr == nil && os.SameFile(alternate, originInfo) {
+				return true, nil
+			}
+			if lookupErr != nil && !errors.Is(lookupErr, fs.ErrNotExist) && !errors.Is(lookupErr, syscall.ENOTDIR) {
+				return false, lookupErr
+			}
+			next.info = nil
+		} else if err != nil {
 			return false, err
 		}
 	}
