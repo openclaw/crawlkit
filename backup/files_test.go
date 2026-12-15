@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/openclaw/crawlkit/mirror"
@@ -799,12 +801,34 @@ func checkRestoreWithoutListing(t *testing.T, root string) {
 	}
 }
 
+func longAttachmentName(t *testing.T, target string) string {
+	t.Helper()
+	for n := 255; n > 0; n-- {
+		name := strings.Repeat("a", n)
+		path := filepath.Join(target, name)
+		err := os.WriteFile(path, nil, 0o600)
+		if err == nil {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			return name
+		}
+		// ERROR_FILENAME_EXCED_RANGE is the native Win32 length error.
+		if errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(206))) {
+			continue
+		}
+		t.Fatal(err)
+	}
+	t.Fatal("volume did not accept a one-byte attachment name")
+	return ""
+}
+
 func TestRestoreReplacesLongAttachmentName(t *testing.T) {
 	target := t.TempDir()
-	name := strings.Repeat("x", 255)
+	name := longAttachmentName(t, target)
 	dest := filepath.Join(target, name)
 	if err := os.WriteFile(dest, []byte("previous"), 0o600); err != nil {
-		t.Skipf("volume does not support the destination name: %v", err)
+		t.Fatal(err)
 	}
 	cfg := publicationConfig(t)
 	source := filepath.Join(t.TempDir(), "source")
@@ -993,7 +1017,7 @@ func TestRestoreKeepsLongAttachmentSpellingsDistinct(t *testing.T) {
 		if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		name := strings.Repeat("a", 255)
+		name := longAttachmentName(t, t.TempDir())
 		m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
 		if err != nil {
 			t.Fatal(err)
