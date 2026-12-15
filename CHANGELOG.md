@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
+
 - Use the selected POSIX archive directory consistently for backup manifests, writer locks, encrypted objects and stale-shard cleanup.
 
 - Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
