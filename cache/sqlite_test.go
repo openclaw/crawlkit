@@ -490,3 +490,38 @@ func TestSQLiteBundleRollbackPreservesEntrySpelling(t *testing.T) {
 		t.Fatalf("previous bytes = %q, %v", data, err)
 	}
 }
+
+func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory modes")
+	}
+	for _, sidecars := range []bool{false, true} {
+		t.Run(map[bool]string{false: "main", true: "bundle"}[sidecars], func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "db")
+			writeFile(t, target, "old")
+			source := filepath.Join(t.TempDir(), "src")
+			writeFile(t, source, "new")
+			if sidecars {
+				writeFile(t, target+"-wal", "old wal")
+				writeFile(t, source+"-wal", "new wal")
+			}
+			if err := os.Chmod(dir, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			if _, err := os.ReadDir(dir); err == nil {
+				t.Skip("process can enumerate the mode-0300 directory")
+			}
+			s, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "db"})
+			// Cleanup may require listing the parent to remove the stage.
+			if s.Path != target || (err != nil && !strings.Contains(err.Error(), "committed")) {
+				t.Fatalf("replacement returned %+v, %v", s, err)
+			}
+			data, err := os.ReadFile(target)
+			if err != nil || string(data) != "new" {
+				t.Fatalf("previous main still installed: %q, %v", data, err)
+			}
+		})
+	}
+}
