@@ -609,6 +609,17 @@ func TestPullCurrentPreservesUnpublishedLocalBranch(t *testing.T) {
 	if err := PullCurrent(ctx, Options{RepoPath: repo, Branch: "private"}); err != nil {
 		t.Fatal(err)
 	}
+	// Remote names can contain non-breaking spaces.
+	const other = "origin\u00a0"
+	if err := run(ctx, repo, "git", "remote", "add", other, remote); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, repo, "git", "config", "branch.private.remote", other); err != nil {
+		t.Fatal(err)
+	}
+	if err := PullCurrent(ctx, Options{RepoPath: repo, Branch: "private"}); err != nil {
+		t.Fatalf("branch tracking %q: %v", other, err)
+	}
 	headAfter, err := output(ctx, repo, "git", "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
