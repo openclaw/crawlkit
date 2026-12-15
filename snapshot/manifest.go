@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
 type Sidecar struct {
@@ -92,6 +94,17 @@ func confinedSnapshotFile(rootDir, rel string) (string, error) {
 		return "", fmt.Errorf("snapshot file path %q is not under the snapshot root", rel)
 	}
 	return filepath.Join(rootDir, local), nil
+}
+
+type sqliteTableNames map[string]string
+
+func (seen sqliteTableNames) add(name string) error {
+	key := sqlident.Key(name)
+	if prior, exists := seen[key]; exists {
+		return fmt.Errorf("table names %q and %q select the same SQLite table", prior, name)
+	}
+	seen[key] = name
+	return nil
 }
 
 func tableShardDir(table string) (string, error) {

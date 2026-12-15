@@ -398,3 +398,26 @@ func TestExportOversizedRowPreservesPreviousPack(t *testing.T) {
 		t.Fatalf("prior value = %q, err=%v", value, err)
 	}
 }
+
+func TestExportChecksSQLiteTableIdentityBeforeWriting(t *testing.T) {
+	ctx := context.Background()
+	db := exportTestDB(t, "create table items(id integer); create table Ä(id); create table ä(id)")
+	root := t.TempDir()
+	prior, err := Export(ctx, ExportOptions{DB: db, RootDir: root, Tables: []string{"Ä", "ä"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := packBytes(t, root, prior)
+	for _, alias := range []string{"items", "ITEMS", "iTeMs"} {
+		t.Run(alias, func(t *testing.T) {
+			// Empty tables have no shard collisions to incidentally reject a duplicate.
+			_, err := Export(ctx, ExportOptions{DB: db, RootDir: root, Tables: []string{"items", alias}})
+			if err == nil || !strings.Contains(err.Error(), "same SQLite table") {
+				t.Fatalf("expected duplicate SQLite table error, got %v", err)
+			}
+			if !reflect.DeepEqual(before, packBytes(t, root, prior)) {
+				t.Fatal("ambiguous export replaced the previous manifest")
+			}
+		})
+	}
+}

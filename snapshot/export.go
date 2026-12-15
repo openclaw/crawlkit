@@ -29,7 +29,11 @@ func exportSnapshot(ctx context.Context, opts ExportOptions) (result Manifest, r
 	if len(opts.Tables) == 0 {
 		return Manifest{}, errors.New("at least one table is required")
 	}
+	seen := make(sqliteTableNames, len(opts.Tables))
 	for _, table := range opts.Tables {
+		if err := seen.add(table); err != nil {
+			return Manifest{}, err
+		}
 		if _, err := tableShardDir(table); err != nil {
 			return Manifest{}, err
 		}

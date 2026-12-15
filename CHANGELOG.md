@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject repeated SQLite tables in snapshot export requests before writing a pack.
+
 - Reject repeated JSON fields in snapshot rows before callbacks receive values with earlier fields silently discarded.
 
 - Reject snapshot manifests that give one SQLite table multiple logical names before a generic import can replace its rows.
