@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve caller-owned logging attributes when a progress tracker reports a failure.
+
 - Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component. If the selected key is missing and a key file exists at the earlier home-relative location, the error identifies its path. If both files exist, the selected key wins. Configure the previous key’s explicit path to recover archives encrypted to its recipient.
 
 - Refresh row counts and table names when a backup reuses a verified encrypted shard.

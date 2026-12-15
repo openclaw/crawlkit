@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"time"
 )
@@ -111,7 +112,7 @@ func (t *Tracker) Finish(err error, attrs ...any) {
 	state := "finished"
 	if err != nil {
 		state = "failed"
-		attrs = append(attrs, "err", err)
+		attrs = append(slices.Clip(attrs), "err", err)
 	}
 	t.log(state, now, done, attrs)
 }
