@@ -9,6 +9,9 @@ import (
 )
 
 func FTS5Phrase(value string) string {
+	// FTS5 stops parsing MATCH at a NUL byte. Its default tokenizer treats
+	// that byte as a separator in indexed text.
+	value = strings.ReplaceAll(value, "\x00", " ")
 	return `"` + strings.ReplaceAll(strings.TrimSpace(value), `"`, `""`) + `"`
 }
 
@@ -20,12 +23,15 @@ func FTS5Terms(value, operator string) (string, error) {
 		return "", fmt.Errorf("unsupported FTS5 operator %q", operator)
 	}
 	terms := strings.Fields(value)
-	if len(terms) == 0 {
-		return FTS5Phrase(""), nil
-	}
 	quoted := make([]string, 0, len(terms))
 	for _, term := range terms {
-		quoted = append(quoted, FTS5Phrase(term))
+		phrase := FTS5Phrase(term)
+		if phrase != `""` {
+			quoted = append(quoted, phrase)
+		}
+	}
+	if len(quoted) == 0 {
+		return FTS5Phrase(""), nil
 	}
 	separator := " "
 	if operator != "" {
