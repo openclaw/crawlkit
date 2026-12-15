@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -140,5 +141,82 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestCaptureThroughMetadataRestrictedAncestor$", "--", "capture-access-child", base)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("restricted capture: %v\n%s", err, out)
+	}
+}
+
+func TestSnapshotSQLiteKeepsTraversableLinkWithRestrictedTarget(t *testing.T) {
+	const child = "restricted-link-target"
+	if len(os.Args) >= 6 && os.Args[len(os.Args)-4] == child {
+		args := os.Args[len(os.Args)-3:]
+		base, name, mode := args[0], args[1], args[2]
+		dir := filepath.Join(base, "out")
+		stored := filepath.Join(dir, name)
+		if _, err := os.Stat(stored); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("link target metadata must be denied: %v", err)
+		}
+		source := filepath.Join(base, "source", "input")
+		destination := dir
+		switch mode {
+		case "source":
+			source = filepath.Join(stored, "input")
+		case "destination":
+			destination = stored + "/.."
+		}
+		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: destination, Name: "db"})
+		if mode == "unrelated" {
+			if err != nil || snap.Path != filepath.Join(dir, "db") {
+				t.Fatalf("independent capture: %v, %v", snap, err)
+			}
+			data, err := os.ReadFile(snap.Path)
+			if err != nil || string(data) != "original" {
+				t.Fatalf("published main: %q, %v", data, err)
+			}
+		} else if err == nil || snap.Path != "" || !strings.Contains(err.Error(), "would replace directory link") {
+			t.Fatalf("expected refusal before promotion: %v, %v", snap, err)
+		}
+		data, err := os.ReadFile(source)
+		if err != nil || string(data) != "original" {
+			t.Fatalf("source after capture: %q, %v", data, err)
+		}
+		return
+	}
+	for _, name := range []string{"db", "db-wal", "db-shm"} {
+		for _, mode := range []string{"source", "destination", "unrelated"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				base, err := filepath.EvalSymlinks(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				dir, source := filepath.Join(base, "out"), filepath.Join(base, "source")
+				for _, path := range []string{dir, source, filepath.Join(dir, "sub")} {
+					if err := os.Mkdir(path, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				writeFile(t, filepath.Join(source, "input"), "original")
+				denied := source
+				if mode == "destination" {
+					denied = filepath.Join(dir, "sub")
+				}
+				link := filepath.Join(dir, name)
+				if err := os.Symlink(denied, link); err != nil {
+					t.Fatal(err)
+				}
+				profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-metadata (literal %q))", denied)
+				cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0],
+					"-test.run=^TestSnapshotSQLiteKeepsTraversableLinkWithRestrictedTarget$", "--", child, base, name, mode)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("restricted link: %v\n%s", err, out)
+				}
+				if mode != "unrelated" {
+					if got, err := os.Readlink(link); err != nil || got != denied {
+						t.Fatalf("original link: %q, %v", got, err)
+					}
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+					t.Fatalf("unexpected destination entries: %v, %v", entries, err)
+				}
+			})
+		}
 	}
 }

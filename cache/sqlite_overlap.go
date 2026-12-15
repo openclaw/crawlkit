@@ -147,15 +147,16 @@ func checkSQLiteSourceEntries(source, destination, target, stage string, inputs 
 		object := entry
 		if entry.Mode()&os.ModeSymlink != 0 {
 			object, err = os.Stat(path)
+			// A directory may allow traversal while denying stat on itself.
+			if errors.Is(err, os.ErrPermission) || err == nil && object.IsDir() {
+				if err := checkSQLiteDirectoryLink(path, stage, entry, source, source+"-wal", source+"-shm", destination); err != nil {
+					return err
+				}
+				continue
+			}
 			if err != nil {
 				continue // A dangling link cannot select a captured regular file.
 			}
-		}
-		if object.IsDir() && entry.Mode()&os.ModeSymlink != 0 {
-			if err := checkSQLiteDirectoryLink(path, stage, entry, source, source+"-wal", source+"-shm", destination); err != nil {
-				return err
-			}
-			continue
 		}
 		for _, input := range []string{"", "-wal", "-shm"} {
 			info := inputs[input]

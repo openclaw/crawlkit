@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve directory links used by SQLite captures when the linked directory restricts metadata access.
+
 - Restore SQLite sidecar links under their requested names when an unlistable directory cannot identify the old spelling.
 
 - Preserve later links in the source path when a SQLite capture encounters independent hard links.
