@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject incomplete TurboVec bridge responses before a missing index or score can select the wrong candidate.
+
 - Record a job failure for an invalid automatic interval before executing its command. Explicit named runs still bypass scheduling. Text output and log lookup show the recorded diagnostic when a job fails before opening its log, including failures recorded by older versions.
 
 - Run each distinct repository once per scheduled job, preserving its first configured position.
