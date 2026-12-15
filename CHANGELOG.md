@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report launchd paths that cannot be represented in a plist before installing the schedule.
+
 - Create the cron log directory on the first scheduled run so a fresh configuration starts successfully.
 
 - Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Floating menus stay within the resized content area, and clicks select the item on the displayed row. Mouse events on those lines leave the active pane and selection unchanged.

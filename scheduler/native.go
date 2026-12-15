@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/template"
 	"time"
+	"unicode/utf8"
 )
 
 type InstallOptions struct {
@@ -265,12 +266,19 @@ func executeTemplate(body string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-func xmlText(value string) string {
+func xmlText(value string) (string, error) {
+	// EscapeText replaces invalid XML 1.0 characters with U+FFFD. A path
+	// that cannot round-trip must fail before the plist is installed.
+	if !utf8.ValidString(value) || strings.ContainsFunc(value, func(r rune) bool {
+		return r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xfffe || r == 0xffff
+	}) {
+		return "", fmt.Errorf("launchd path cannot be represented in XML")
+	}
 	var buf bytes.Buffer
 	if err := xml.EscapeText(&buf, []byte(value)); err != nil {
-		return value
+		return "", err
 	}
-	return buf.String()
+	return buf.String(), nil
 }
 
 func durationSystemd(d time.Duration) string {
