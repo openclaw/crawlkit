@@ -685,6 +685,17 @@ func removePreviousBackupFiles(ctx context.Context, repo string, previous, curre
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		info, err := os.Lstat(target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		// A directory at an obsolete object name may still be in use.
+		if info.IsDir() {
+			continue
+		}
 		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

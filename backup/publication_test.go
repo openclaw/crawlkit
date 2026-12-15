@@ -584,3 +584,27 @@ func TestRefreshReordersOverlappingLogicalAndPhysicalPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanupLeavesDirectoriesAtObsoleteObjectNames(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data")
+	old := filepath.Join(dir, "obsolete.age")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "backing"), []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("obsolete.age/../backing", filepath.Join(dir, "live.age")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	prior := Manifest{Shards: []ShardEntry{{Path: "data/obsolete.age"}}}
+	for _, next := range []Manifest{{Shards: []ShardEntry{{Path: "data/live.age"}}}, {}} {
+		if err := removePreviousBackupFiles(t.Context(), root, prior, next); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "live.age")); err != nil || string(b) != "content" {
+			t.Fatalf("read after cleanup: %q, %v", b, err)
+		}
+	}
+}
