@@ -7,6 +7,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+
 func (m model) View() string {
 	width := max(m.width, 40)
 	height := m.height
@@ -66,7 +68,7 @@ func (m model) renderHeader(width int) string {
 	} else if m.menuOpen {
 		line += "  menu> " + m.displayMenuTitle()
 	}
-	return titleStyle(width).Render(padCells(" "+truncateCells(line, max(1, width-2)), width))
+	return titleStyle(width).Render(padCells(" "+truncateCells(lineBreaks.Replace(line), max(1, width-2)), width))
 }
 
 func (m model) renderRowsPane(rect rect) string {
@@ -176,7 +178,7 @@ func (m model) renderFooter(width int) string {
 	}
 	controls := footerControls(width)
 	bg, fg := footerPalette(m.sourceKind)
-	statusLine := padCells(" "+truncateCells(line, max(1, width-2)), width)
+	statusLine := padCells(" "+truncateCells(lineBreaks.Replace(line), max(1, width-2)), width)
 	controlsLine := padCells(" "+truncateCells(controls, max(1, width-2)), width)
 	return lipgloss.NewStyle().Width(width).Height(2).Background(bg).Foreground(fg).Render(statusLine + "\n" + controlsLine)
 }

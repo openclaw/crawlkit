@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep the archive browser status and keyboard controls visible when the terminal gets shorter. Mouse events on those lines leave the active pane and selection unchanged.
+- Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Mouse events on those lines leave the active pane and selection unchanged.
 
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
 - Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.
