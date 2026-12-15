@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
+
 - Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
 
 - Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
