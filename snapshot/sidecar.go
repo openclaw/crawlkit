@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type SidecarTreeOptions struct {
@@ -47,30 +50,15 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	if err != nil {
 		return nil, err
 	}
-	targetRoot := filepath.Join(opts.RootDir, filepath.FromSlash(targetRel))
-	sourceRoot, err := filepath.Abs(opts.SourceDir)
-	if err != nil {
-		return nil, fmt.Errorf("resolve absolute sidecar source: %w", err)
-	}
-	sourceRoot, err = filepath.EvalSymlinks(sourceRoot)
+	targetRoot := pathjoin.Under(opts.RootDir, filepath.FromSlash(targetRel))
+	sourceRoot, err := physicalSidecarDir(opts.SourceDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve sidecar source: %w", err)
-	}
-	sourceInfo, err := os.Stat(sourceRoot)
-	if err != nil {
-		return nil, fmt.Errorf("stat sidecar source: %w", err)
-	}
-	if !sourceInfo.IsDir() {
-		return nil, fmt.Errorf("sidecar source is not a directory: %s", opts.SourceDir)
 	}
 	if err := os.MkdirAll(targetRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create sidecar target: %w", err)
 	}
-	targetRoot, err = filepath.Abs(targetRoot)
-	if err != nil {
-		return nil, fmt.Errorf("resolve absolute sidecar target: %w", err)
-	}
-	targetRoot, err = filepath.EvalSymlinks(targetRoot)
+	targetRoot, err = physicalSidecarDir(targetRoot)
 	if err != nil {
 		return nil, fmt.Errorf("resolve sidecar target: %w", err)
 	}
@@ -133,6 +121,31 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	}
 	sort.Slice(sidecars, func(i, j int) bool { return sidecars[i].Path < sidecars[j].Path })
 	return sidecars, nil
+}
+
+// Check the supplied spelling before binding the tree to its physical path.
+// On POSIX, filepath.Abs would clean parent components before following links.
+func physicalSidecarDir(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("not a directory: %s", path)
+	}
+	if filepath.Separator == '/' && !filepath.IsAbs(path) {
+		cwd, err := syscall.Getwd()
+		if err != nil {
+			return "", err
+		}
+		path = strings.TrimSuffix(cwd, "/") + "/" + path
+	} else if filepath.Separator != '/' {
+		path, err = filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 func cleanRelativeDir(value string) (string, error) {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sync sidecars between the filesystem-selected source and target even when their absolute or relative paths contain a symlink before a parent component.
+
 - Use the selected POSIX pack directory for snapshot manifests, shards and the persistent writer lock when a symlink precedes a parent component.
 
 - Keep file captures, stable copies and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.

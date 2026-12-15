@@ -208,3 +208,39 @@ func TestSyncSidecarTreeRejectsDestinationDirectorySymlinks(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncSidecarTreeUsesSelectedDirectories(t *testing.T) {
+	for _, relative := range []bool{false, true} {
+		t.Run(map[bool]string{false: "absolute", true: "relative"}[relative], func(t *testing.T) {
+			base := t.TempDir()
+			source, actualSource, sourceNeighbor := parentSelectedDir(t, filepath.Join(base, "input"), "src")
+			target, actualTarget, targetNeighbor := parentSelectedDir(t, filepath.Join(base, "output"), "pack")
+			for _, fixture := range []struct{ dir, value string }{
+				{actualSource, "selected"}, {sourceNeighbor, "different"},
+			} {
+				if err := os.WriteFile(filepath.Join(fixture.dir, "item"), []byte(fixture.value), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if relative {
+				t.Chdir(base)
+				source = "input/link/../src"
+				target = "output/link/../pack"
+			}
+			files, err := SyncSidecarTree(t.Context(), SidecarTreeOptions{
+				SourceDir: source, RootDir: target, TargetDir: "pages",
+			})
+			if err != nil || len(files) != 1 {
+				t.Fatalf("sidecar sync: %v, %v", files, err)
+			}
+			data, err := os.ReadFile(filepath.Join(actualTarget, "pages", "item"))
+			if err != nil || string(data) != "selected" {
+				t.Fatalf("selected sidecar = %q, %v", data, err)
+			}
+			entries, err := os.ReadDir(targetNeighbor)
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("neighboring target changed: %v, %v", entries, err)
+			}
+		})
+	}
+}
