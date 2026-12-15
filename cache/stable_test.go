@@ -661,3 +661,25 @@ func TestCopyStablePreservesTempDirectoryErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestStableCopyPreservesMissingCopies(t *testing.T) {
+	spelled, selected, _ := cacheDirectoryThroughParent(t)
+	missing := filepath.Join(t.TempDir(), "absent")
+	for _, parent := range []string{selected, spelled} {
+		called := false
+		_, paths, cleanup, err := CopyStableFiles(t.Context(), []string{missing}, StableOptions{
+			TempDir: parent, AllowMissing: true,
+			Verify: func(_ context.Context, paths []string) error {
+				called = true
+				if paths != nil {
+					t.Errorf("Verify received %#v, want nil", paths)
+				}
+				return nil
+			},
+		})
+		cleanup()
+		if err != nil || !called || paths != nil {
+			t.Fatalf("copies=%#v verify=%v err=%v", paths, called, err)
+		}
+	}
+}

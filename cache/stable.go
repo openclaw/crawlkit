@@ -207,6 +207,9 @@ func stableReportPaths(dir string, copies []string) (string, []string) {
 	if err != nil || !os.SameFile(selected, candidate) {
 		return dir, copies
 	}
+	if len(copies) == 0 {
+		return resolved, copies
+	}
 	result := make([]string, len(copies))
 	for i, path := range copies {
 		result[i] = pathjoin.Under(resolved, filepath.Base(path))
