@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,8 +159,13 @@ func copyStringMap(values map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(values))
-	for key, value := range values {
-		out[cleanText(key)] = cleanText(value)
+	// Prefer the exact display key. Otherwise use the first raw spelling
+	// in lexical order when whitespace or formatting collapses two keys.
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		display := cleanText(key)
+		if _, exists := out[display]; !exists || key == display {
+			out[display] = cleanText(values[key])
+		}
 	}
 	return out
 }
