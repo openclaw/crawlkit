@@ -651,6 +651,21 @@ func TestRestoreDirectoryChecksExistingSpelling(t *testing.T) {
 	}
 }
 
+func TestRestoreDirectoryRejectsAmbiguousWindowsTargets(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Win32 path rules")
+	}
+	for _, logical := range []string{"item.", "item ", "dir./name", "dir /name", "file:stream", "media/CON"} {
+		root := filepath.Join(t.TempDir(), "restore")
+		if _, err := newRestoreDirectory(root).target(logical); err == nil {
+			t.Errorf("accepted destination %q", logical)
+		}
+		if _, err := os.Lstat(root); !os.IsNotExist(err) {
+			t.Errorf("destination %q created its root: %v", logical, err)
+		}
+	}
+}
+
 func TestRestoreDirectoryAllowsHardLinkedNames(t *testing.T) {
 	root := t.TempDir()
 	first := filepath.Join(root, "first")

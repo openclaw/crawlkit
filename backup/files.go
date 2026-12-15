@@ -49,7 +49,7 @@ type indexedFile struct {
 type encryptedFileLoader func(string) (io.ReadCloser, error)
 
 func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
-	if err := validateFileRoot(root); err != nil {
+	if err := validateWindowsPathSpelling(root); err != nil {
 		return nil, err
 	}
 	if root == "" || root == "." {
@@ -757,7 +757,15 @@ func (d *restoreDirectory) target(logical string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := validateFileRoot(d.root); err != nil {
+	// A logical archive name must map to a local name without changing identity.
+	// Localize also rejects Windows device names and alternate data streams.
+	if _, err := filepath.Localize(logical); err != nil {
+		return "", fmt.Errorf("invalid restore destination %q: %w", logical, err)
+	}
+	if err := validateWindowsPathSpelling(logical); err != nil {
+		return "", err
+	}
+	if err := validateWindowsPathSpelling(d.root); err != nil {
 		return "", err
 	}
 	root := filepath.Clean(d.root)
@@ -799,11 +807,11 @@ func (d *restoreDirectory) target(logical string) (string, error) {
 	return target, nil
 }
 
-func validateFileRoot(root string) error {
+func validateWindowsPathSpelling(name string) error {
 	if runtime.GOOS == "windows" {
-		for _, component := range strings.FieldsFunc(root, func(r rune) bool { return r == '/' || r == '\\' }) {
+		for _, component := range strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' }) {
 			if component != "." && component != ".." && (strings.HasSuffix(component, " ") || strings.HasSuffix(component, ".")) {
-				return fmt.Errorf("backup file root has ambiguous trailing spaces or dots on Windows: %q", component)
+				return fmt.Errorf("backup path has ambiguous trailing spaces or dots on Windows: %q", component)
 			}
 		}
 	}
