@@ -4,7 +4,7 @@
 
 - Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction.
 
-- Capture a Windows SQLite main file at the filename limit when its optional WAL and SHM names exceed the volume’s component limit.
+- Capture a Windows SQLite main file at the filename limit when its optional WAL and SHM names exceed the volume’s component limit, including in directories that permit named access only.
 
 - Check the current spelling of existing Windows restore destinations after a case-only rename.
 

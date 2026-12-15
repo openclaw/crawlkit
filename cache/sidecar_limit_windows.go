@@ -2,9 +2,9 @@ package cache
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"golang.org/x/sys/windows"
 )
 
@@ -18,12 +18,12 @@ func exceedsSidecarComponentLimit(path string, err error) bool {
 	if err != nil {
 		return false
 	}
-	dir, err := os.Open(filepath.Dir(path))
+	dir, err := pathjoin.OpenMetadata(filepath.Dir(path))
 	if err != nil {
 		return false
 	}
-	defer dir.Close()
+	defer windows.CloseHandle(dir)
 	var limit uint32
-	err = windows.GetVolumeInformationByHandle(windows.Handle(dir.Fd()), nil, 0, nil, &limit, nil, nil, 0)
+	err = windows.GetVolumeInformationByHandle(dir, nil, 0, nil, &limit, nil, nil, 0)
 	return err == nil && limit > 0 && len(name)-1 > int(limit)
 }
