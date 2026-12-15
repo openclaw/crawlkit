@@ -548,3 +548,27 @@ func TestExpandHomeWithTrailingSeparator(t *testing.T) {
 		t.Fatalf("expanded %q, want %q", got, want)
 	}
 }
+
+func TestRuntimeDatabaseParentFollowsSelectedSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink traversal fixture")
+	}
+	root := t.TempDir()
+	selected := filepath.Join(root, "selected")
+	if err := os.MkdirAll(filepath.Join(selected, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(selected, "child"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	setTestHome(t, root)
+	if err := EnsureRuntimeDirs(RuntimeConfig{DBPath: "~/link/../new/archive.db"}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(selected, "new")); err != nil || !info.IsDir() {
+		t.Errorf("selected directory: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "new")); !os.IsNotExist(err) {
+		t.Errorf("created neighboring directory: %v", err)
+	}
+}

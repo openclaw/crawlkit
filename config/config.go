@@ -184,7 +184,8 @@ func ApplyRuntimeDefaults(cfg *RuntimeConfig, defaults RuntimeConfig) {
 }
 
 func EnsureRuntimeDirs(cfg RuntimeConfig) error {
-	for _, path := range []string{filepath.Dir(cfg.DBPath), cfg.CacheDir, cfg.LogDir, cfg.ShareDir} {
+	dbDir, _ := filepath.Split(cfg.DBPath)
+	for _, path := range []string{dbDir, cfg.CacheDir, cfg.LogDir, cfg.ShareDir} {
 		if strings.TrimSpace(path) == "" || path == "." {
 			continue
 		}
