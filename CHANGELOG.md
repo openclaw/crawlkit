@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
+
 - Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten. Restore also rejects ambiguous Win32 path components before creating them.
 
 - Create SQLite databases on Darwin and Linux when the requested path fits but the temporary filename exceeds the path limit.

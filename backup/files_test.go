@@ -54,6 +54,52 @@ func TestCollectFilesUsesSelectedSourceDirectory(t *testing.T) {
 	}
 }
 
+func TestRestoreFilesUsesSelectedDestinationDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX parent components")
+	}
+	base := t.TempDir()
+	child := filepath.Join(base, "physical", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(base, "source")
+	if err := os.WriteFile(source, []byte("restored"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Repo: filepath.Join(base, "archive"), Identity: filepath.Join(base, "identity")}
+	recipient, err := EnsureIdentity(cfg.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Recipients = []string{recipient}
+	manifest, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: "media/sample", Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := RestoreFiles(t.Context(), cfg, manifest, link+"/../restore")
+	if err != nil || count != 1 {
+		t.Fatalf("restore count = %d, %v", count, err)
+	}
+	data, err := os.ReadFile(filepath.Join(base, "physical", "restore", "media", "sample"))
+	if err != nil || string(data) != "restored" {
+		t.Fatalf("selected destination: %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "restore")); !os.IsNotExist(err) {
+		t.Fatalf("neighbor destination: %v", err)
+	}
+	if err := os.Symlink("restore", filepath.Join(base, "physical", "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := RestoreFiles(t.Context(), cfg, manifest, link+"/../alias"); count != 0 || err == nil {
+		t.Fatalf("terminal symlink restore count = %d, %v", count, err)
+	}
+}
+
 func TestRestoreFileRejectsOversizedPayloadBeforeReadingItAll(t *testing.T) {
 	ctx := context.Background()
 	cfg := publicationConfig(t)
