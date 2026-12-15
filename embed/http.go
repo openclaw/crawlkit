@@ -4,10 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 )
+
+// embeddingArray contains only JSON numbers or arrays of numbers. Reject null
+// before encoding/json can retain an old coordinate or synthesize a zero.
+type embeddingArray[T any] []T
+
+func (values *embeddingArray[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Contains(data, []byte("null")) {
+		return errors.New("embedding response contains a null coordinate or vector")
+	}
+	return json.Unmarshal(data, (*[]T)(values))
+}
 
 func postJSON(ctx context.Context, client *http.Client, endpoint, apiKey, userAgent string, payload any, target any) error {
 	body, err := json.Marshal(payload)

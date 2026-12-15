@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -522,4 +523,31 @@ func TestCheckProviderSkipsRemoteCompatibleProbe(t *testing.T) {
 	require.Equal(t, "ok", result.Status)
 	require.False(t, result.Probed)
 	require.Empty(t, result.Warning)
+}
+
+func embedFixtureReply(t *testing.T, name, body string) (EmbeddingBatch, error) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	provider, err := NewProvider(Config{Provider: name, Model: "fixture", BaseURL: server.URL},
+		WithHTTPClient(server.Client()), WithAPIKey(""))
+	require.NoError(t, err)
+	return provider.Embed(t.Context(), []string{"one"})
+}
+
+func TestEmbeddingCoordinatesRequireNumbers(t *testing.T) {
+	for _, tc := range []struct{ name, format string }{
+		{ProviderOpenAICompatible, `{"data":[{"embedding":[%s,1]}]}`},
+		{ProviderOllama, `{"embeddings":[[%s,1]]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := embedFixtureReply(t, tc.name, fmt.Sprintf(tc.format, "null"))
+			require.ErrorContains(t, err, "null")
+			batch, err := embedFixtureReply(t, tc.name, fmt.Sprintf(tc.format, "0"))
+			require.NoError(t, err)
+			require.Equal(t, [][]float32{{0, 1}}, batch.Vectors)
+		})
+	}
 }
