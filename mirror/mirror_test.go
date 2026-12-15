@@ -2,7 +2,9 @@ package mirror
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1454,5 +1456,148 @@ func TestMirrorRepositoryVariableNames(t *testing.T) {
 		if repositoryVariable(entry) {
 			t.Fatalf("filtered ordinary configuration %q", entry)
 		}
+	}
+}
+
+func TestEnsureRepoResolvesParentAfterSymlink(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name                      string
+		existing, clone, relative bool
+	}{
+		{"open-existing", true, true, false},
+		{"clone-new", false, true, false},
+		{"init-relative", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			t.Chdir(base)
+			physical := filepath.Join(base, "physical")
+			child := filepath.Join(physical, "child")
+			if err := os.MkdirAll(child, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(base, "link")
+			if err := os.Symlink(child, link); err != nil {
+				t.Fatal(err)
+			}
+			lexical := filepath.Join(base, "nested", "archive")
+			actual := filepath.Join(physical, "nested", "archive")
+			opts := Options{RepoPath: link + "/../nested/archive"}
+			if tc.relative {
+				opts.RepoPath = "link/../nested/archive"
+			}
+			if tc.clone {
+				opts.Remote = filepath.Join(base, "origin.git")
+				if err := run(ctx, base, "git", "init", "--bare", opts.Remote); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.existing {
+				if err := EnsureRepo(ctx, Options{RepoPath: actual}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := EnsureRepo(ctx, Options{RepoPath: lexical, Branch: "untouched"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := EnsureRepo(ctx, opts); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(actual, ".git")); err != nil {
+				t.Fatalf("selected physical repo: %v", err)
+			}
+			if tc.clone {
+				origin, err := output(ctx, actual, "git", "remote", "get-url", "origin")
+				if err != nil || strings.TrimSpace(origin) != opts.Remote {
+					t.Fatalf("physical origin = %q, %v", origin, err)
+				}
+			}
+			if tc.existing {
+				if _, err := os.Stat(lexical); !os.IsNotExist(err) {
+					t.Fatalf("unexpected lexical destination: %v", err)
+				}
+			} else {
+				names, err := output(ctx, lexical, "git", "remote")
+				branch, branchErr := output(ctx, lexical, "git", "symbolic-ref", "HEAD")
+				if err != nil || names != "" || branchErr != nil || strings.TrimSpace(branch) != "refs/heads/untouched" {
+					t.Fatalf("lexical repository changed: remotes %q, %v; branch %q, %v", names, err, branch, branchErr)
+				}
+			}
+		})
+	}
+}
+
+func TestEnsureRepoCreatesLiteralCloneDestinations(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	for _, tc := range []struct {
+		name, destination string
+		clone             bool
+	}{
+		{"init-missing-parent", "missing/../-archive", false},
+		{"clone-missing-parent", "missing/../-archive", true},
+		{"clone-option-like-name", "-archive", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			opts := Options{RepoPath: tc.destination}
+			if tc.clone {
+				opts.Remote = "source.git"
+				if err := run(t.Context(), ".", "git", "init", "--bare", opts.Remote); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := EnsureRepo(t.Context(), opts); err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(tc.destination + "/.git"); err != nil || !info.IsDir() {
+				t.Fatalf("literal repository path %q: %v", tc.destination, err)
+			}
+		})
+	}
+}
+
+func TestEnsureRepoRecognizesExistingRepoAfterCreatingTraversal(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	t.Chdir(t.TempDir())
+	ctx := t.Context()
+	if err := EnsureRepo(ctx, Options{RepoPath: "archive", Branch: "topic"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureRepo(ctx, Options{RepoPath: "missing/../archive", Branch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	branch, err := output(ctx, "archive", "git", "symbolic-ref", "HEAD")
+	if err != nil || strings.TrimSpace(branch) != "refs/heads/topic" {
+		t.Fatalf("existing checkout changed to %q: %v", branch, err)
+	}
+}
+
+func TestEnsureRepoCloneIntoParentDirectory(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	base := t.TempDir()
+	child := filepath.Join(base, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(child)
+	const remote = "origin.git"
+	if err := run(t.Context(), ".", "git", "init", "--bare", remote); err != nil {
+		t.Fatal(err)
+	}
+	err := EnsureRepo(t.Context(), Options{RepoPath: "..", Remote: remote})
+	var gitErr *exec.ExitError
+	if !errors.As(err, &gitErr) {
+		t.Fatalf("expected Git to reject the nonempty parent, got %v", err)
 	}
 }

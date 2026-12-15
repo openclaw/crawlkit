@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type Options struct {
@@ -30,7 +32,15 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 	if strings.TrimSpace(opts.RepoPath) == "" {
 		return errors.New("repo path is required")
 	}
-	if _, err := os.Stat(filepath.Join(opts.RepoPath, ".git")); err == nil {
+	// Preserve the literal parent so the filesystem traverses symlinks before
+	// "..". Create missing ancestors before deciding whether the repo exists.
+	parent, _ := filepath.Split(opts.RepoPath)
+	if parent != "" && (opts.Remote != "" || pathjoin.HasPOSIXParent(opts.RepoPath)) {
+		if err := os.MkdirAll(parent, creationDirMode(opts)); err != nil {
+			return fmt.Errorf("create repo parent: %w", err)
+		}
+	}
+	if _, err := os.Stat(pathjoin.Under(opts.RepoPath, ".git")); err == nil {
 		if opts.DirMode != 0 {
 			if err := os.Chmod(opts.RepoPath, opts.DirMode); err != nil {
 				return fmt.Errorf("secure repo path: %w", err)
@@ -42,10 +52,7 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 		return nil
 	}
 	if opts.Remote != "" {
-		if err := os.MkdirAll(filepath.Dir(opts.RepoPath), creationDirMode(opts)); err != nil {
-			return fmt.Errorf("create repo parent: %w", err)
-		}
-		if err := run(ctx, ".", opts.Git, "clone", opts.Remote, opts.RepoPath); err != nil {
+		if err := run(ctx, ".", opts.Git, "clone", "--", opts.Remote, opts.RepoPath); err != nil {
 			return err
 		}
 		if opts.DirMode != 0 {
