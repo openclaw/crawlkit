@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
+
 - Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
 
 - Preserve caller-owned logging attributes when a progress tracker reports a failure.

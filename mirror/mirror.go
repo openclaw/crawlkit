@@ -267,11 +267,11 @@ func localOnlyTags(ctx context.Context, opts Options, remoteRef, localRef string
 	}
 	var moves []tagMove
 	for index, commit := range commits {
-		tagsRaw, err := output(ctx, opts.RepoPath, opts.Git, "tag", "--points-at", commit)
+		tags, err := tagsAtCommit(ctx, opts, commit)
 		if err != nil {
 			return nil, nil, fmt.Errorf("list local snapshot tags at %s: %w", ShortRef(commit), err)
 		}
-		for _, tag := range strings.Fields(tagsRaw) {
+		for _, tag := range tags {
 			fullRef := "refs/tags/" + tag
 			objectType, err := output(ctx, opts.RepoPath, opts.Git, "cat-file", "-t", fullRef)
 			if err != nil {

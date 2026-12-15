@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -654,6 +655,28 @@ func TestPullCurrentRejectsDeletedTrackedBranch(t *testing.T) {
 	}
 }
 
+func TestTagsAtPreservesRefNames(t *testing.T) {
+	ctx := t.Context()
+	opts := Options{RepoPath: t.TempDir()}
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	writeTestCommit(t, ctx, opts, "manifest.json", "{}", "seed")
+	if err := run(ctx, opts.RepoPath, "git", "config", "column.tag", "always"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"alpha", "archive/nonbreak\u00a0name", "archive/wide\u3000name"}
+	for _, tag := range want {
+		if _, err := CreateImmutableTag(ctx, opts, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tags, err := TagsAt(ctx, opts, "HEAD")
+	if err != nil || !slices.Equal(tags, want) {
+		t.Fatalf("TagsAt = %q, %v; want %q", tags, err, want)
+	}
+}
+
 func TestSyncForWriteRebasesUnpushedCommit(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -688,7 +711,8 @@ func TestSyncForWriteRebasesUnpushedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestCommit(t, ctx, localOpts, "local-two.txt", "local two\n", "archive: local two")
-	if tag, err := CreateImmutableTag(ctx, localOpts, "snapshot/local-two"); err != nil || tag != "snapshot/local-two" {
+	const secondTag = "snapshot/local\u00a0two"
+	if tag, err := CreateImmutableTag(ctx, localOpts, secondTag); err != nil || tag != secondTag {
 		t.Fatalf("second local tag = %q, %v", tag, err)
 	}
 	oldLocal, err := ResolveCommit(ctx, localOpts, "HEAD")
@@ -710,6 +734,10 @@ func TestSyncForWriteRebasesUnpushedCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tags, err := TagsAt(ctx, localOpts, newLocal)
+	if err != nil || len(tags) != 1 || tags[0] != secondTag {
+		t.Fatalf("tags at rebased HEAD = %q, %v", tags, err)
+	}
 	if newLocal == oldLocal {
 		t.Fatal("local commit was not rebased")
 	}
@@ -720,7 +748,7 @@ func TestSyncForWriteRebasesUnpushedCommit(t *testing.T) {
 	if firstTagged == oldFirst || firstTagged == newLocal {
 		t.Fatalf("first local tag was not mapped to its rebased commit: %s", firstTagged)
 	}
-	secondTagged, err := ResolveCommit(ctx, localOpts, "snapshot/local-two")
+	secondTagged, err := ResolveCommit(ctx, localOpts, secondTag)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -90,11 +90,16 @@ func TagsAt(ctx context.Context, opts Options, ref string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := output(ctx, opts.RepoPath, opts.Git, "tag", "--points-at", commit)
+	return tagsAtCommit(ctx, opts, commit)
+}
+
+func tagsAtCommit(ctx context.Context, opts Options, commit string) ([]string, error) {
+	out, err := output(ctx, opts.RepoPath, opts.Git, "for-each-ref", "--points-at", commit, "--format=%(refname:strip=2)", "refs/tags/")
 	if err != nil {
 		return nil, fmt.Errorf("list tags at %s: %w\n%s", ShortRef(commit), err, strings.TrimSpace(out))
 	}
-	tags := strings.Fields(out)
+	// Git ref names may contain Unicode whitespace. Only split record terminators.
+	tags := strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
 	sort.Strings(tags)
 	return tags, nil
 }
