@@ -801,6 +801,12 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 	}); err != nil {
 		return err
 	}
+	if len(stale) == 0 {
+		return nil
+	}
+	if _, err := ReadManifest(repo); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, path := range stale {
 		if err := ctx.Err(); err != nil {
 			return err

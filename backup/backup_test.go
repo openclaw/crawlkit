@@ -416,3 +416,34 @@ func TestBackupArchiveUsesSelectedDirectory(t *testing.T) {
 		t.Fatalf("unexpected neighbor data: %v", err)
 	}
 }
+
+func TestPruneChecksManifestBeforeRemovingFiles(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(data, "old.age")
+	if err := os.WriteFile(stale, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(root, "manifest.json")
+	if err := os.WriteFile(manifest, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(root, nil); err == nil {
+		t.Fatal("pruned with an unreadable manifest")
+	}
+	if body, err := os.ReadFile(stale); err != nil || string(body) != "old" {
+		t.Fatalf("stale object changed after refusal: %q, %v", body, err)
+	}
+	if err := os.Remove(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("pruning without a manifest left the stale object: %v", err)
+	}
+}
