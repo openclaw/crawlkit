@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -68,7 +69,7 @@ func (a App) withDefaultBaseDir() (App, error) {
 		if err != nil {
 			return App{}, err
 		}
-		a.BaseDir = joinUnder(home, ".config", a.Name)
+		a.BaseDir = pathjoin.Under(home, ".config", a.Name)
 	}
 	return a, nil
 }
@@ -106,24 +107,15 @@ func (a App) LegacyPaths() (Paths, bool, error) {
 	return pathsUnder(app.LegacyBaseDir, app.Name), true, nil
 }
 
-// Retain POSIX parent components in an already selected directory. The
-// filesystem resolves a symlink in the base before the following "..".
-func joinUnder(base string, children ...string) string {
-	if runtime.GOOS != "windows" && strings.Contains("/"+base+"/", "/../") {
-		return strings.TrimRight(base, "/") + "/" + filepath.Join(children...)
-	}
-	return filepath.Join(append([]string{base}, children...)...)
-}
-
 func pathsUnder(base, name string) Paths {
 	base = ExpandHome(base)
 	return Paths{
 		BaseDir:    base,
-		ConfigPath: joinUnder(base, "config.toml"),
-		DBPath:     joinUnder(base, name+".db"),
-		CacheDir:   joinUnder(base, "cache"),
-		LogDir:     joinUnder(base, "logs"),
-		ShareDir:   joinUnder(base, "share"),
+		ConfigPath: pathjoin.Under(base, "config.toml"),
+		DBPath:     pathjoin.Under(base, name+".db"),
+		CacheDir:   pathjoin.Under(base, "cache"),
+		LogDir:     pathjoin.Under(base, "logs"),
+		ShareDir:   pathjoin.Under(base, "share"),
 	}
 }
 
@@ -210,17 +202,17 @@ func platformPaths(name string) (Paths, error) {
 	if err != nil {
 		return Paths{}, err
 	}
-	dataDir := joinUnder(dataHome, name)
-	configDir := joinUnder(configHome, name)
-	cacheDir := joinUnder(cacheHome, name)
-	stateDir := joinUnder(stateHome, name)
+	dataDir := pathjoin.Under(dataHome, name)
+	configDir := pathjoin.Under(configHome, name)
+	cacheDir := pathjoin.Under(cacheHome, name)
+	stateDir := pathjoin.Under(stateHome, name)
 	return Paths{
 		BaseDir:    dataDir,
-		ConfigPath: joinUnder(configDir, "config.toml"),
-		DBPath:     joinUnder(dataDir, name+".db"),
+		ConfigPath: pathjoin.Under(configDir, "config.toml"),
+		DBPath:     pathjoin.Under(dataDir, name+".db"),
 		CacheDir:   cacheDir,
-		LogDir:     joinUnder(stateDir, "logs"),
-		ShareDir:   joinUnder(dataDir, "share"),
+		LogDir:     pathjoin.Under(stateDir, "logs"),
+		ShareDir:   pathjoin.Under(dataDir, "share"),
 	}, nil
 }
 
@@ -234,22 +226,22 @@ func platformHomes() (configHome, dataHome, cacheHome, stateHome string, err err
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		appSupport := joinUnder(home, "Library", "Application Support")
+		appSupport := pathjoin.Under(home, "Library", "Application Support")
 		configHome = absoluteEnv("XDG_CONFIG_HOME", appSupport)
 		dataHome = absoluteEnv("XDG_DATA_HOME", appSupport)
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(home, "Library", "Caches"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", pathjoin.Under(home, "Library", "Caches"))
 		stateHome = absoluteEnv("XDG_STATE_HOME", appSupport)
 	case "windows":
-		localAppData := absoluteEnv("LOCALAPPDATA", joinUnder(home, "AppData", "Local"))
+		localAppData := absoluteEnv("LOCALAPPDATA", pathjoin.Under(home, "AppData", "Local"))
 		configHome = absoluteEnv("XDG_CONFIG_HOME", localAppData)
 		dataHome = absoluteEnv("XDG_DATA_HOME", localAppData)
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(localAppData, "cache"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", pathjoin.Under(localAppData, "cache"))
 		stateHome = absoluteEnv("XDG_STATE_HOME", localAppData)
 	default:
-		configHome = absoluteEnv("XDG_CONFIG_HOME", joinUnder(home, ".config"))
-		dataHome = absoluteEnv("XDG_DATA_HOME", joinUnder(home, ".local", "share"))
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(home, ".cache"))
-		stateHome = absoluteEnv("XDG_STATE_HOME", joinUnder(home, ".local", "state"))
+		configHome = absoluteEnv("XDG_CONFIG_HOME", pathjoin.Under(home, ".config"))
+		dataHome = absoluteEnv("XDG_DATA_HOME", pathjoin.Under(home, ".local", "share"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", pathjoin.Under(home, ".cache"))
+		stateHome = absoluteEnv("XDG_STATE_HOME", pathjoin.Under(home, ".local", "state"))
 	}
 	return configHome, dataHome, cacheHome, stateHome, nil
 }

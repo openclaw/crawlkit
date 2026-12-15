@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read snapshot manifests and shards from the selected POSIX pack directory when a symlink precedes a parent component.
+
 - Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
 
 - Leave a missing config directory untouched when its TOML values cannot be encoded.

@@ -17,7 +17,7 @@ func TestImportPreservesLiteralPaths(t *testing.T) {
 			mode = "incremental"
 		}
 		t.Run(mode, func(t *testing.T) {
-			for _, name := range []string{"nested", "dot", "dot-slash", "empty-root", "root-space", "shard-space", "legacy-shard-space"} {
+			for _, name := range []string{"nested", "dot", "dot-slash", "empty-root", "root-space", "shard-space", "legacy-shard-space", "root-parent"} {
 				t.Run(name, func(t *testing.T) {
 					if runtime.GOOS == "windows" && (name == "root-space" || name == "shard-space" || name == "legacy-shard-space") {
 						t.Skip("Windows normalizes trailing spaces in filesystem names")
@@ -25,9 +25,27 @@ func TestImportPreservesLiteralPaths(t *testing.T) {
 					ctx := context.Background()
 					base := t.TempDir()
 					root := filepath.Join(base, "archive")
+					fixtureRoot := root
+					if name == "root-parent" {
+						if runtime.GOOS == "windows" {
+							t.Skip("POSIX symlink and parent components")
+						}
+						actual := filepath.Join(base, "physical")
+						child := filepath.Join(actual, "child")
+						if err := os.MkdirAll(child, 0o700); err != nil {
+							t.Fatal(err)
+						}
+						link := filepath.Join(base, "link")
+						if err := os.Symlink(child, link); err != nil {
+							t.Fatal(err)
+						}
+						root = link + "/../archive"
+						fixtureRoot = filepath.Join(actual, "archive")
+					}
 					rel := "tables/things/000001.jsonl.gz"
 					if name == "root-space" {
 						root += " "
+						fixtureRoot = root
 					}
 					if name == "shard-space" || name == "legacy-shard-space" {
 						rel = " tables/things/000001.jsonl.gz "
@@ -39,7 +57,7 @@ func TestImportPreservesLiteralPaths(t *testing.T) {
 						}
 						writeGzipJSONL(t, path, map[string]any{"id": id})
 					}
-					write(filepath.Join(root, rel), "intended")
+					write(filepath.Join(fixtureRoot, rel), "intended")
 					if name == "root-space" {
 						write(filepath.Join(base, "archive", rel), "foreign")
 					}
