@@ -374,7 +374,7 @@ func resolveDBPath(path string) (string, error) {
 		// Bind the existing prefix (including any working-directory junction)
 		// before creating missing directories or the database.
 		for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
-			physical, err := filepath.EvalSymlinks(dir)
+			physical, err := physicalDBPath(dir)
 			if err == nil {
 				suffix, err := filepath.Rel(dir, full)
 				if err != nil {
@@ -402,7 +402,7 @@ func pinRelativeDBPath(original, resolved string) (string, error) {
 	if original == ":memory:" || strings.HasPrefix(original, "file:") || filepath.IsAbs(original) {
 		return resolved, nil
 	}
-	target, err := filepath.EvalSymlinks(resolved)
+	target, err := physicalDBPath(resolved)
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite file: %w", err)
 	}
