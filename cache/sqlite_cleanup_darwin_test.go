@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestSnapshotSQLiteReportsFailedCaptureCleanup(t *testing.T) {
@@ -92,5 +94,58 @@ func TestSnapshotSQLiteReportsReachableRollbackDirectory(t *testing.T) {
 	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestSnapshotSQLiteReportsReachableRollbackDirectory$", "--", child, base)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("rollback location: %v\n%s", err, out)
+	}
+}
+
+func TestSnapshotSQLiteRestoresUnlistedHardLinkedSymlink(t *testing.T) {
+	const child = "restore-hard-linked-symlink"
+	if len(os.Args) >= 3 && os.Args[len(os.Args)-2] == child {
+		base := os.Args[len(os.Args)-1]
+		dir := filepath.Join(base, "out")
+		if _, err := os.ReadDir(dir); !os.IsPermission(err) {
+			t.Fatalf("destination listing should be denied: %v", err)
+		}
+		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{
+			SourcePath: filepath.Join(base, "input"), DestinationDir: dir, Name: "db",
+		})
+		if err == nil || snap.Path != "" || !strings.Contains(err.Error(), "permission") && !strings.Contains(err.Error(), "not permitted") {
+			t.Fatalf("expected final main promotion failure: %v, %v", snap, err)
+		}
+		return
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "out")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(base, "input"), "new database")
+	first, prior := filepath.Join(dir, "access"), filepath.Join(dir, "db-wal")
+	if err := os.Symlink(base, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Linkat(unix.AT_FDCWD, first, unix.AT_FDCWD, prior, 0); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-data (literal %q))(deny file-write-create (literal %q))", dir, filepath.Join(dir, "db"))
+	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0],
+		"-test.run=^TestSnapshotSQLiteRestoresUnlistedHardLinkedSymlink$", "--", child, base)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("forced rollback: %v\n%s", err, out)
+	}
+	for _, path := range []string{first, prior} {
+		after, err := os.Lstat(path)
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("rollback lost %q: %v", filepath.Base(path), err)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Fatalf("rollback residue: %v, %v", entries, err)
 	}
 }

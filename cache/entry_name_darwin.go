@@ -12,6 +12,12 @@ import (
 // Darwin can report a directory entry's stored name without reading the
 // parent directory. Ask about the link itself, including for dangling links.
 func storedEntryName(path string) (string, bool) {
+	// APFS can return the first-created name for every hard link to a
+	// symlink. It cannot establish which of those entries was selected.
+	var info unix.Stat_t
+	if err := unix.Lstat(path, &info); err != nil || info.Mode&unix.S_IFMT == unix.S_IFLNK && info.Nlink > 1 {
+		return "", false
+	}
 	p, err := unix.BytePtrFromString(path)
 	if err != nil {
 		return "", false
