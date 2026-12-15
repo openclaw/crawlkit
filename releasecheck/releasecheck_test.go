@@ -441,3 +441,24 @@ func TestCacheKeepsLiteralDirectory(t *testing.T) {
 		t.Fatalf("modified adjacent directory: %v", err)
 	}
 }
+
+func TestCacheSkipsAmbiguousWindowsDirectories(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path aliases")
+	}
+	root := t.TempDir()
+	canonical := Options{AppName: "fixture", CacheDir: filepath.Join(root, "cache", "nested")}
+	record := cacheFile{CheckedAt: time.Unix(1, 0), LatestVersion: "original"}
+	writeCache(canonical, record)
+	for _, spelling := range []string{"cache ", "cache."} {
+		opts := canonical
+		opts.CacheDir = filepath.Join(root, spelling, "nested")
+		if _, ok := readCache(opts); ok {
+			t.Fatalf("read neighboring cache through %q", spelling)
+		}
+		writeCache(opts, cacheFile{CheckedAt: record.CheckedAt, LatestVersion: "replacement"})
+		if got, ok := readCache(canonical); !ok || got.LatestVersion != record.LatestVersion {
+			t.Fatalf("neighbor changed through %q: %#v", spelling, got)
+		}
+	}
+}
