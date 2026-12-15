@@ -458,3 +458,14 @@ func TestTokenDiagnosticDoesNotExposeValue(t *testing.T) {
 		t.Fatalf("diagnostic = %+v, want %+v", got, want)
 	}
 }
+
+func TestApplyRuntimeDefaultsTreatsBlankPathsAsMissing(t *testing.T) {
+	defaults := RuntimeConfig{Version: 1, DBPath: "archive.db", CacheDir: "cache", LogDir: "logs", ShareDir: "share"}
+	cfg := RuntimeConfig{DBPath: " ", CacheDir: "\t", LogDir: "\n", ShareDir: "\u00a0"}
+	for i := 0; i < 2; i++ {
+		ApplyRuntimeDefaults(&cfg, defaults)
+		if cfg != defaults {
+			t.Fatalf("application %d returned %#v, want %#v", i+1, cfg, defaults)
+		}
+	}
+}

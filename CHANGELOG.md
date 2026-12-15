@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply runtime directory and database defaults to whitespace-only paths on the first configuration load.
+
 - Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
 
 - Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
