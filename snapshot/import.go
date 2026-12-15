@@ -298,7 +298,13 @@ func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any
 	quoted := make([]string, 0, len(cols))
 	holders := make([]string, 0, len(cols))
 	args := make([]any, 0, len(cols))
+	seen := make(map[string]bool, len(cols))
 	for _, col := range cols {
+		key := sqlident.Key(col)
+		if seen[key] {
+			return fmt.Errorf("duplicate SQLite column %q in row for table %q", col, table)
+		}
+		seen[key] = true
 		name, err := sqlident.Quote(col)
 		if err != nil {
 			return err
