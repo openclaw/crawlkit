@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support file capture names up to the destination filesystem’s filename limit.
+
 - Keep file captures usable when an ancestor permits traversal but restricts metadata lookups.
 
 - Keep file captures in the selected cache directory when its POSIX path traverses a symlink before a parent component.
