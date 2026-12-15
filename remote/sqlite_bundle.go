@@ -206,6 +206,11 @@ func buildGzipSQLiteBundleWithSourceCopy(
 	if err != nil {
 		return SQLiteBundleBuild{}, fmt.Errorf("create sqlite bundle dir: %w", err)
 	}
+	// MkdirTemp and OpenFile apply the process umask to owner bits too.
+	if err := os.Chmod(created, 0o700); err != nil {
+		_ = os.Remove(created)
+		return SQLiteBundleBuild{}, fmt.Errorf("set sqlite bundle directory mode: %w", err)
+	}
 	tmpDir, err := pathjoin.AbsoluteDir(created)
 	if err != nil {
 		_ = os.Remove(created)
@@ -478,6 +483,18 @@ func (w *sqliteBundleBoundedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func createBundleFile(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
 func gzipFile(
 	ctx context.Context,
 	source io.Reader,
@@ -487,7 +504,7 @@ func gzipFile(
 	limitErr error,
 	copySource sqliteBundleSourceCopy,
 ) (string, int64, error) {
-	target, err := os.OpenFile(targetPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	target, err := createBundleFile(targetPath)
 	if err != nil {
 		return "", 0, fmt.Errorf("create compressed sqlite bundle: %w", err)
 	}
@@ -633,7 +650,7 @@ func splitBundleParts(
 		}
 		index := int(partNumber)
 		partPath := filepath.Join(dir, fmt.Sprintf("current.db.gz.part-%04d", index))
-		partFile, err := os.OpenFile(partPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		partFile, err := createBundleFile(partPath)
 		if err != nil {
 			return nil, fmt.Errorf("create sqlite bundle part: %w", err)
 		}
