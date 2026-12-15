@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
+
 - Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy.
 
 - Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
