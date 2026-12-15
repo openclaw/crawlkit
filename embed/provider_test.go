@@ -563,3 +563,13 @@ func TestCompatibleProviderRejectsBinary32Overflow(t *testing.T) {
 	require.Equal(t, [][]float32{{0, math.MaxFloat32}}, batch.Vectors)
 	require.Equal(t, [][]float64{{1e-50, 3.40282347e38}}, batch.Vectors64)
 }
+
+func TestEmbeddingResponseMustEndAfterOneDocument(t *testing.T) {
+	body := `{"data":[{"embedding":[1]}]}`
+	for _, extra := range []string{` {"error":"extra document"}`, " ?"} {
+		_, err := embedFixtureReply(t, ProviderOpenAICompatible, body+extra)
+		require.ErrorContains(t, err, "embedding response")
+	}
+	_, err := embedFixtureReply(t, ProviderOpenAICompatible, body+" \n\t")
+	require.NoError(t, err)
+}
