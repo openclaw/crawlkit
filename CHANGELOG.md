@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report errors closing the compressed SQLite bundle before hashing or returning staged parts.
+
 - Keep staged SQLite bundles and their parts readable by the owner under restrictive process umasks.
 
 - Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change, including when started from a symlinked working directory.
