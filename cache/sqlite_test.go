@@ -491,6 +491,23 @@ func TestSQLiteBundleRollbackPreservesEntrySpelling(t *testing.T) {
 	}
 }
 
+func TestRemoveEmptySQLiteStageWithoutReadAccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory permissions")
+	}
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := os.Mkdir(stage, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stage, 0o700) })
+	if err := removeSQLiteStage(stage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stage); !os.IsNotExist(err) {
+		t.Fatalf("empty stage remains: %v", err)
+	}
+}
+
 func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX directory modes")
