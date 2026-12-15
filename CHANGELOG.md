@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
+
 - Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
 
 - Allow NUL separators in quoted SQLite FTS5 search phrases and terms.

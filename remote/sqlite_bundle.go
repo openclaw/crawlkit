@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -314,7 +315,7 @@ func buildGzipSQLiteBundleWithSourceCopy(
 			SHA256: compressedSHA,
 		},
 		Reconstruct: reconstruct,
-		Counts:      opts.Counts,
+		Counts:      maps.Clone(opts.Counts),
 		Parts:       manifestParts,
 	}
 	return SQLiteBundleBuild{
