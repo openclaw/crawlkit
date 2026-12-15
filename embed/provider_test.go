@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -550,4 +551,15 @@ func TestEmbeddingCoordinatesRequireNumbers(t *testing.T) {
 			require.Equal(t, [][]float32{{0, 1}}, batch.Vectors)
 		})
 	}
+}
+
+func TestCompatibleProviderRejectsBinary32Overflow(t *testing.T) {
+	for _, value := range []string{"1e39", "-1e39"} {
+		_, err := embedFixtureReply(t, ProviderOpenAICompatible, `{"data":[{"embedding":[`+value+`]}]}`)
+		require.ErrorContains(t, err, "float32")
+	}
+	batch, err := embedFixtureReply(t, ProviderOpenAICompatible, `{"data":[{"embedding":[1e-50,3.40282347e38]}]}`)
+	require.NoError(t, err)
+	require.Equal(t, [][]float32{{0, math.MaxFloat32}}, batch.Vectors)
+	require.Equal(t, [][]float64{{1e-50, 3.40282347e38}}, batch.Vectors64)
 }

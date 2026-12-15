@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -355,13 +356,17 @@ func inferDimensions[T ~float32 | ~float64](vectors [][]T) (int, error) {
 	return dimensions, nil
 }
 
-func convertVectors[To, From ~float32 | ~float64](vectors [][]From) [][]To {
+func convertVectors[To, From ~float32 | ~float64](vectors [][]From) ([][]To, error) {
 	out := make([][]To, len(vectors))
 	for i, vector := range vectors {
 		out[i] = make([]To, len(vector))
 		for j, value := range vector {
-			out[i][j] = To(value)
+			converted := To(value)
+			if math.IsInf(float64(converted), 0) {
+				return nil, fmt.Errorf("embedding vector %d coordinate %d overflows %T", i, j, converted)
+			}
+			out[i][j] = converted
 		}
 	}
-	return out
+	return out, nil
 }

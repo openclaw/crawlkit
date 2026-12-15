@@ -53,9 +53,13 @@ func (p *ollamaProvider) Embed(ctx context.Context, inputs []string) (EmbeddingB
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
+	vectors64, err := convertVectors[float64](response.Embeddings)
+	if err != nil {
+		return EmbeddingBatch{}, err
+	}
 	model := response.Model
 	if model == "" {
 		model = p.model
 	}
-	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: response.Embeddings, Vectors64: convertVectors[float64](response.Embeddings)}, nil
+	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: response.Embeddings, Vectors64: vectors64}, nil
 }
