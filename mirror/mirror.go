@@ -482,6 +482,19 @@ func output(ctx context.Context, dir, git string, args ...string) (string, error
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	// Git hooks export repository-local paths. Apply the caller's ordinary Git
+	// configuration and credentials while resolving repository files in Dir.
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(name) {
+		case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+			"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+			"GIT_QUARANTINE_PATH", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
+			"GIT_NAMESPACE", "GIT_PREFIX", "GIT_REPLACE_REF_BASE":
+			return true
+		}
+		return false
+	})
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
