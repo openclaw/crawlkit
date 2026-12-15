@@ -137,6 +137,12 @@ func TestPreservationRoundTrip(t *testing.T) {
 	if err != nil || !bytes.Equal(after, input) {
 		t.Fatal("source changed")
 	}
+	manifest.Files[0].Path = "another-name"
+	manifest.Files[0].Chunks[0].Size++
+	encoded, err := json.Marshal(receipt.Manifest)
+	if err != nil || preservationDigest(encoded) != receipt.ManifestSHA256 {
+		t.Fatalf("changing the upload plan changed the acknowledged manifest: %v", err)
+	}
 }
 
 func TestPreservationRejectsChangedSourceBeforeManifest(t *testing.T) {

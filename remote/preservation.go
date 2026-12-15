@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -273,6 +274,10 @@ func (c *Client) uploadPreservation(ctx context.Context, m PreservationManifest,
 	}
 	if receipt.SHA256 != digest || receipt.Verification != "chunk-checksums" || receipt.RestoreQualified == nil || *receipt.RestoreQualified {
 		return PreservationReceipt{}, errors.New("invalid preservation manifest receipt")
+	}
+	m.Files = slices.Clone(m.Files)
+	for i := range m.Files {
+		m.Files[i].Chunks = slices.Clone(m.Files[i].Chunks)
 	}
 	return PreservationReceipt{ManifestSHA256: digest, Manifest: m}, nil
 }

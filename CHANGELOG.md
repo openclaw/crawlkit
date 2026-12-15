@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.
+
 - Keep concurrent schema version updates from overwriting a newer version with an older one.
 
 - Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten. Restore also rejects ambiguous Win32 path components before creating them.
