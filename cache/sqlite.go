@@ -214,7 +214,7 @@ func publishSQLiteBundle(staged, previous, target, stage string, copied map[stri
 		name := filepath.Base(target + suffix)
 		knownName := names != nil
 		if names == nil {
-			if stored, ok := storedEntryName(target + suffix); ok {
+			if stored, ok := pathjoin.StoredEntryName(target + suffix); ok {
 				name, knownName = stored, true
 			}
 		}

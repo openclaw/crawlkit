@@ -266,8 +266,8 @@ func sameSQLiteEntry(a, b, stage string) (bool, error) {
 	if an == bn {
 		return true, nil
 	}
-	storedA, knownA := storedEntryName(a)
-	storedB, knownB := storedEntryName(b)
+	storedA, knownA := pathjoin.StoredEntryName(a)
+	storedB, knownB := pathjoin.StoredEntryName(b)
 	if knownA && knownB && storedA != storedB {
 		return false, nil
 	}

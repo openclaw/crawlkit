@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,7 +30,7 @@ func TestStoredEntryNameWithoutDirectoryRead(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(dir, strings.ToLower(name))); err == nil {
 			path = filepath.Join(dir, strings.ToLower(name))
 		}
-		if stored, ok := storedEntryName(path); !ok || stored != name {
+		if stored, ok := pathjoin.StoredEntryName(path); !ok || stored != name {
 			t.Errorf("stored name for %q = %q, %t", name, stored, ok)
 		}
 	}
