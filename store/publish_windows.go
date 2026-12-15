@@ -2,14 +2,15 @@ package store
 
 import "golang.org/x/sys/windows"
 
-func publishDBFile(temp, path string) error {
+func publishDBFile(temp, path string) (consumed bool, err error) {
 	from, err := windows.UTF16PtrFromString(temp)
 	if err != nil {
-		return err
+		return false, err
 	}
 	to, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return windows.MoveFile(from, to)
+	err = windows.MoveFile(from, to)
+	return err == nil, err
 }

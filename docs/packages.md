@@ -18,8 +18,8 @@ including whitespace. On Windows, plain filesystem path components ending in
 spaces or dots are rejected before access. Explicit `file:` SQLite URIs retain
 their caller-provided parameters. Opening `:memory:` read-only creates an
 empty, private in-memory database.
-New ordinary databases are prepared with private permissions and published
-without replacing an existing file. Creation requires exclusive rename or
+New ordinary databases use mode `0600` on POSIX and inherit directory ACLs on
+Windows. Publication preserves an existing file. Creation requires exclusive rename or
 hard-link support in the database directory.
 
 `cache.SnapshotFile` accepts a single filename in `Name`, preserving its literal

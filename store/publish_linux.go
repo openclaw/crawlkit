@@ -7,10 +7,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func publishDBFile(temp, path string) error {
-	err := unix.Renameat2(unix.AT_FDCWD, temp, unix.AT_FDCWD, path, unix.RENAME_NOREPLACE)
+func publishDBFile(temp, path string) (consumed bool, err error) {
+	err = unix.Renameat2(unix.AT_FDCWD, temp, unix.AT_FDCWD, path, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EINVAL) {
-		return os.Link(temp, path)
+		return false, os.Link(temp, path)
 	}
-	return err
+	return err == nil, err
 }

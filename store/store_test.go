@@ -943,6 +943,10 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 	connect(original)
 	t.Chdir(link)
 	t.Setenv("PWD", link)
+	uncreated, err := resolveDBPath("missing.db")
+	if err != nil {
+		t.Fatal(err)
+	}
 	st, err := Open(ctx, Options{Path: "db"})
 	if err != nil {
 		t.Fatal(err)
@@ -958,6 +962,12 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	connect(next)
+	if err := ensureDBFile(uncreated); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(original, "missing.db")); err != nil {
+		t.Fatalf("creation was redirected after path resolution: %v", err)
+	}
 	for _, opened := range []*Store{st, ro} {
 		opened.DB().SetMaxIdleConns(0)
 		got, err := opened.SchemaVersion(ctx)
@@ -1002,9 +1012,14 @@ func TestResolveDriveRelativeDatabasePaths(t *testing.T) {
 		{drive + `.\db`, filepath.Join(nested, "db")},
 		{drive + `..\db`, filepath.Join(root, "db")},
 	} {
+		physical, err := filepath.EvalSymlinks(filepath.Dir(tc.want))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(physical, "db")
 		got, err := resolveDBPath(tc.path)
-		if err != nil || got != tc.want {
-			t.Fatalf("resolveDBPath(%q) = %q, %v; want %q", tc.path, got, err, tc.want)
+		if err != nil || got != want {
+			t.Fatalf("resolveDBPath(%q) = %q, %v; want %q", tc.path, got, err, want)
 		}
 	}
 }
@@ -1081,15 +1096,15 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 				}
 				t.Cleanup(func() { conn.ExecContext(ctx, "rollback") })
 			}
-			err := createDBTarget(path, func(temp, dest string) error {
+			err := createDBTarget(path, func(temp, dest string) (bool, error) {
 				if !creatorWins {
 					lock()
 				}
-				err := publishDBFile(temp, dest)
+				consumed, err := publishDBFile(temp, dest)
 				if err == nil {
 					lock()
 				}
-				return err
+				return consumed, err
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1105,5 +1120,24 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 				t.Fatalf("reader lock check: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	var staging string
+	err := prepareDBFile(path, func(temp, dest string) (bool, error) {
+		// Simulate the atomic rename publisher, then reuse its vacated name.
+		if err := os.Rename(temp, dest); err != nil {
+			return false, err
+		}
+		staging = temp
+		return true, os.WriteFile(temp, []byte("unrelated"), 0600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(staging); err != nil || string(got) != "unrelated" {
+		t.Fatalf("vacated name after cleanup = %q, %v", got, err)
 	}
 }
