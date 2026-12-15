@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/openclaw/crawlkit/internal/sqlident"
 
@@ -279,9 +280,28 @@ func resolveDBPath(path string) (string, error) {
 		return path, nil
 	}
 	if runtime.GOOS == "windows" {
-		return filepath.Abs(path)
+		full, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		// Bind the existing prefix (including any working-directory junction)
+		// before creating missing directories or the database.
+		for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
+			physical, err := filepath.EvalSymlinks(dir)
+			if err == nil {
+				suffix, err := filepath.Rel(dir, full)
+				if err != nil {
+					return "", err
+				}
+				return filepath.Join(physical, suffix), nil
+			}
+			if !errors.Is(err, os.ErrNotExist) || filepath.Dir(dir) == dir {
+				return "", err
+			}
+		}
 	}
-	dir, err := os.Getwd()
+	// Bypass logical PWD so retargeting its symlink cannot redirect creation.
+	dir, err := syscall.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
 	}
@@ -347,7 +367,7 @@ func ensureDBFile(path string) error {
 // A final symlink can name a database that has yet to be created. Follow
 // that link without opening an existing database descriptor: closing an
 // unrelated descriptor for that inode can release POSIX SQLite locks.
-func createDBTarget(path string, publish func(string, string) error) error {
+func createDBTarget(path string, publish func(string, string) (consumed bool, err error)) error {
 	for depth := 0; depth <= 40; depth++ {
 		if _, err := os.Stat(path); err == nil {
 			return nil
@@ -381,22 +401,23 @@ func createDBTarget(path string, publish func(string, string) error) error {
 	return errors.New("too many pathname changes resolving sqlite file")
 }
 
-func prepareDBFile(path string, publish func(string, string) error) (err error) {
+func prepareDBFile(path string, publish func(string, string) (consumed bool, err error)) (err error) {
 	dir, _ := filepath.Split(path)
 	file, err := os.CreateTemp(dir, ".crawlkit-db-*")
 	if err != nil {
 		return fmt.Errorf("prepare sqlite db: %w", err)
 	}
 	temp := file.Name()
-	defer func() {
-		if cleanup := os.Remove(temp); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("remove prepared sqlite file: %w", cleanup))
-		}
-	}()
-	if err := file.Close(); err != nil {
-		return err
+	consumed := false
+	if err = file.Close(); err == nil {
+		consumed, err = publish(temp, path)
 	}
-	return publish(temp, path)
+	if !consumed {
+		if cleanup := os.Remove(temp); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
+			return fmt.Errorf("remove prepared sqlite file after publication result %v: %w", err, cleanup)
+		}
+	}
+	return err
 }
 
 func tightenDBFilePerms(path string) error {
