@@ -32,36 +32,60 @@ func decodeSnapshotRow(data []byte, legacyWriter bool) (map[string]any, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	var row map[string]any
-	if err := decoder.Decode(&row); err != nil {
+	value, err := readSnapshotValue(decoder, legacyWriter)
+	if err != nil || value == nil {
 		return nil, err
 	}
-	_, err := normalizeJSONValues(row, legacyWriter)
-	return row, err
+	row, ok := value.(map[string]any)
+	if !ok {
+		return nil, errors.New("snapshot row must be a JSON object")
+	}
+	return row, nil
 }
 
-func normalizeJSONValues(value any, legacyWriter bool) (any, error) {
-	switch v := value.(type) {
-	case json.Number:
-		return snapshotNumber(v.String(), legacyWriter)
-	case map[string]any:
-		for key, item := range v {
-			normalized, err := normalizeJSONValues(item, legacyWriter)
-			if err != nil {
-				return nil, err
-			}
-			v[key] = normalized
-		}
-	case []any:
-		for i, item := range v {
-			normalized, err := normalizeJSONValues(item, legacyWriter)
-			if err != nil {
-				return nil, err
-			}
-			v[i] = normalized
-		}
+// Read members before inserting them into a map. A duplicate would otherwise
+// overwrite its predecessor before either the filter or the row writer sees it.
+func readSnapshotValue(decoder *json.Decoder, legacyWriter bool) (any, error) {
+	token, err := decoder.Token()
+	if err != nil {
+		return nil, err
 	}
-	return value, nil
+	if number, ok := token.(json.Number); ok {
+		return snapshotNumber(number.String(), legacyWriter)
+	}
+	switch token {
+	case json.Delim('{'):
+		object := make(map[string]any)
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return nil, err
+			}
+			key := keyToken.(string) // json.Valid already established object syntax.
+			if _, exists := object[key]; exists {
+				return nil, fmt.Errorf("duplicate snapshot row field %q", key)
+			}
+			object[key], err = readSnapshotValue(decoder, legacyWriter)
+			if err != nil {
+				return nil, err
+			}
+		}
+		_, err := decoder.Token()
+		return object, err
+	case json.Delim('['):
+		array := make([]any, 0)
+		for decoder.More() {
+			item, err := readSnapshotValue(decoder, legacyWriter)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, item)
+		}
+		_, err := decoder.Token()
+		return array, err
+	default:
+		return token, nil
+	}
 }
 
 func snapshotNumber(token string, legacyWriter bool) (any, error) {
