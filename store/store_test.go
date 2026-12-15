@@ -1055,3 +1055,45 @@ func TestSchemaVersionWithApplicationCollation(t *testing.T) {
 		t.Errorf("older schema applied: count=%d, err=%v", count, err)
 	}
 }
+
+func TestFTS5QuotesNULAsTokenSeparator(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "fts.db"), Schema: "create virtual table docs using fts5(body)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, text := range []string{"first\x00second", "first gap second", "third"} {
+		if _, err := st.DB().ExecContext(ctx, "insert into docs(body) values(?)", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terms, err := FTS5Terms("first\x00second third", "OR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	and, err := FTS5Terms("first \x00 second", "AND")
+	if err != nil {
+		t.Fatal(err)
+	}
+	implicit, err := FTS5Terms("first \x00 second", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query, want string
+	}{
+		{FTS5Phrase("first\x00second"), "1"},
+		{FTS5Phrase("\x00first\x00"), "1,2"},
+		{FTS5Phrase("\x00"), ""},
+		{terms, "1,3"},
+		{and, "1,2"},
+		{implicit, "1,2"},
+	} {
+		var ids string
+		err := st.DB().QueryRowContext(ctx, "select coalesce(group_concat(rowid), '') from (select rowid from docs where docs match ? order by rowid)", tc.query).Scan(&ids)
+		if err != nil || ids != tc.want {
+			t.Errorf("MATCH %q: ids = %q, %v; want %q", tc.query, ids, err, tc.want)
+		}
+	}
+}

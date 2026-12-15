@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
+
 - Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.
 
 - Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.
