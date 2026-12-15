@@ -2,8 +2,11 @@ package mirror
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -73,5 +76,72 @@ func TestPullCurrentExplicitRemotePreservesLocalHistory(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(opts.RepoPath, "local"))
 	if err != nil || strings.TrimSpace(string(data)) != "unpublished" {
 		t.Fatalf("local work lost: %q, %v", data, err)
+	}
+}
+
+func TestPullStopsWhenBranchLookupFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git wrapper")
+	}
+	t.Setenv("CRAWLKIT_TEST_FAILED_REF", "")
+	ctx := t.Context()
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	if err := run(ctx, root, "git", "init", "--bare", remote); err != nil {
+		t.Fatal(err)
+	}
+	seed := Options{RepoPath: filepath.Join(root, "seed")}
+	if err := EnsureRepo(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	writeTestCommit(t, ctx, seed, "data", "remote", "seed")
+	if err := run(ctx, seed.RepoPath, "git", "push", remote, "HEAD:refs/heads/main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, remote, "git", "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(root, "git-wrapper")
+	script := `#!/bin/sh
+case "$1" in
+rev-parse|show-ref)
+	for arg do
+		if [ "$arg" = "$CRAWLKIT_TEST_FAILED_REF" ]; then exit 42; fi
+	done
+	;;
+esac
+exec git "$@"
+`
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		call func(context.Context, Options) error
+		ref  string
+	}{
+		{"pull", Pull, "refs/remotes/origin/main"},
+		{"current-remote", PullCurrent, "refs/remotes/origin/main"},
+		{"current-local", PullCurrent, "refs/heads/main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := Options{RepoPath: filepath.Join(root, tc.name), Remote: remote, Git: wrapper}
+			if err := run(ctx, root, "git", "clone", "--", remote, opts.RepoPath); err != nil {
+				t.Fatal(err)
+			}
+			writeTestCommit(t, ctx, opts, "local", "unpublished", "local")
+			before, err := ResolveCommit(ctx, opts, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CRAWLKIT_TEST_FAILED_REF", tc.ref)
+			var failure *exec.ExitError
+			if err := tc.call(ctx, opts); !errors.As(err, &failure) || failure.ExitCode() != 42 {
+				t.Errorf("branch lookup error = %v, want exit 42", err)
+			}
+			if got, err := ResolveCommit(ctx, opts, "HEAD"); err != nil || got != before {
+				t.Errorf("HEAD after failed lookup = %q, %v; want %q", got, err, before)
+			}
+		})
 	}
 }

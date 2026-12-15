@@ -109,11 +109,14 @@ func Pull(ctx context.Context, opts Options) error {
 	if err := run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "origin"); err != nil {
 		return err
 	}
-	remoteRef := "refs/remotes/origin/" + opts.Branch
-	if _, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", remoteRef); err != nil {
-		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
+	exists, err := refExists(ctx, opts, "refs/remotes/origin/"+opts.Branch)
+	if err != nil {
+		return err
 	}
-	return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
+	if exists {
+		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
+	}
+	return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
 }
 
 func PullCurrent(ctx context.Context, opts Options) error {
@@ -124,19 +127,24 @@ func PullCurrent(ctx context.Context, opts Options) error {
 	if err := run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "origin"); err != nil {
 		return err
 	}
-	remoteRef := "refs/remotes/origin/" + opts.Branch
-	_, remoteErr := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", remoteRef)
-	_, localErr := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", "refs/heads/"+opts.Branch)
-	if localErr != nil && remoteErr != nil {
+	remoteExists, err := refExists(ctx, opts, "refs/remotes/origin/"+opts.Branch)
+	if err != nil {
+		return err
+	}
+	localExists, err := refExists(ctx, opts, "refs/heads/"+opts.Branch)
+	if err != nil {
+		return err
+	}
+	if !localExists && !remoteExists {
 		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
 	}
-	if localErr != nil {
+	if !localExists {
 		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
 	}
 	if err := run(ctx, opts.RepoPath, opts.Git, "checkout", opts.Branch); err != nil {
 		return err
 	}
-	if remoteErr != nil {
+	if !remoteExists {
 		trackedRemote, err := output(ctx, opts.RepoPath, opts.Git, "config", "--get", "branch."+opts.Branch+".remote")
 		if err == nil && strings.TrimSpace(trackedRemote) == "origin" {
 			return fmt.Errorf("tracked remote branch origin/%s is missing", opts.Branch)
