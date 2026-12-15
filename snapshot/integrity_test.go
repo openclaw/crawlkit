@@ -739,3 +739,31 @@ func assertIntegrityCount(t *testing.T, db *sql.DB, query string, want int) {
 		t.Fatalf("%s: got %d, want %d", query, got, want)
 	}
 }
+
+func TestSnapshotRejectsInvalidSQLIdentifiers(t *testing.T) {
+	for _, mode := range []string{"full", "replace", "merge"} {
+		for _, source := range []string{"table", "column"} {
+			t.Run(mode+"/"+source, func(t *testing.T) {
+				row := map[string]any{"id": "new", "body": "value"}
+				if source == "column" {
+					row["bad\x00column"] = "invalid"
+				}
+				root, manifest := integritySnapshot(t, []map[string]any{row})
+				if source == "table" {
+					manifest.Tables[0].Name = "bad\x00table"
+				}
+				db := integrityDB(t)
+				if err := runIntegrityImport(t, mode, manifest, ImportOptions{DB: db, RootDir: root}); err == nil {
+					t.Fatal("accepted invalid identifier")
+				}
+				assertIntegrityCount(t, db, "select count(*) from things where id='old'", 1)
+			})
+		}
+	}
+	t.Run("export", func(t *testing.T) {
+		_, err := Export(context.Background(), ExportOptions{DB: integrityDB(t), RootDir: t.TempDir(), Tables: []string{`bad"table`}})
+		if err == nil {
+			t.Fatal("accepted unsupported table name")
+		}
+	})
+}

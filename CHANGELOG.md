@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return errors for unsupported SQLite identifiers in snapshot exports and imports, allowing failed imports to roll back normally.
+
 - Treat the requested root as a literal path when listing files in a historical mirror.
 
 - Preserve archive bytes and commit IDs when Git writes trace output or warnings during a successful mirror read.

@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/openclaw/crawlkit/internal/sqlident"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -226,10 +228,11 @@ func (s *Store) Query(ctx context.Context, query string, args ...any) (QueryResu
 }
 
 func QuoteIdent(name string) string {
-	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\"\x00") {
-		panic(fmt.Sprintf("unsafe sqlite identifier: %q", name))
+	quoted, err := sqlident.Quote(name)
+	if err != nil {
+		panic(err.Error())
 	}
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+	return quoted
 }
 
 func validatePath(path string) error {

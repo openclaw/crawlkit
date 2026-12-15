@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/openclaw/crawlkit/store"
+	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
 func Import(ctx context.Context, opts ImportOptions) (Manifest, error) {
@@ -51,14 +51,8 @@ func Import(ctx context.Context, opts ImportOptions) (Manifest, error) {
 		if strings.TrimSpace(table) == "" {
 			continue
 		}
-		if opts.DeleteTable != nil {
-			if err := opts.DeleteTable(ctx, tx, table); err != nil {
-				return Manifest{}, err
-			}
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, "delete from "+store.QuoteIdent(table)); err != nil {
-			return Manifest{}, fmt.Errorf("clear table %s: %w", table, err)
+		if err := deleteImportTable(ctx, tx, table, opts.DeleteTable); err != nil {
+			return Manifest{}, err
 		}
 	}
 	for _, table := range manifest.Tables {
@@ -281,13 +275,21 @@ func deleteImportTable(ctx context.Context, tx *sql.Tx, table string, deleteTabl
 	if deleteTable != nil {
 		return deleteTable(ctx, tx, table)
 	}
-	if _, err := tx.ExecContext(ctx, "delete from "+store.QuoteIdent(table)); err != nil {
+	quoted, err := sqlident.Quote(table)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "delete from "+quoted); err != nil {
 		return fmt.Errorf("clear table %s: %w", table, err)
 	}
 	return nil
 }
 
 func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
+	tableName, err := sqlident.Quote(table)
+	if err != nil {
+		return err
+	}
 	cols := make([]string, 0, len(row))
 	for col := range row {
 		cols = append(cols, col)
@@ -297,13 +299,17 @@ func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any
 	holders := make([]string, 0, len(cols))
 	args := make([]any, 0, len(cols))
 	for _, col := range cols {
-		quoted = append(quoted, store.QuoteIdent(col))
+		name, err := sqlident.Quote(col)
+		if err != nil {
+			return err
+		}
+		quoted = append(quoted, name)
 		holders = append(holders, "?")
 		args = append(args, row[col])
 	}
 	stmt := fmt.Sprintf(
 		"insert or replace into %s(%s) values(%s)",
-		store.QuoteIdent(table),
+		tableName,
 		strings.Join(quoted, ","),
 		strings.Join(holders, ","),
 	)

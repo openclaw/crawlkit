@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/openclaw/crawlkit/store"
+	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
 func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, table string, maxShardBytes int64, filter RowFilter, filterTx RowFilterTx, created func(string)) (TableManifest, error) {
@@ -21,7 +21,11 @@ func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, tab
 		return TableManifest{}, err
 	}
 	relDir = generation + "/" + table
-	rows, err := tx.QueryContext(ctx, "select * from "+store.QuoteIdent(table))
+	quoted, err := sqlident.Quote(table)
+	if err != nil {
+		return TableManifest{}, err
+	}
+	rows, err := tx.QueryContext(ctx, "select * from "+quoted)
 	if err != nil {
 		return TableManifest{}, fmt.Errorf("query table %s: %w", table, err)
 	}
