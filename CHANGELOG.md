@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.
+
+- Capture main-only SQLite databases on APFS, HFS and supported local Linux filesystems when the spelling and component limit rule out an optional sidecar.
+
 - Capture SQLite bundles whose member names fit the filesystem but leave no room for a staging suffix.
 
 - Distinguish folded spellings of independent SQLite directory links on APFS.

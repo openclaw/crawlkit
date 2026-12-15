@@ -69,3 +69,35 @@ func TestSnapshotSQLiteReportsOneUsablePrefixForLongSidecars(t *testing.T) {
 	}
 	assertEmptyDir(t, filepath.Join(base, "short", "dest"))
 }
+
+func TestSnapshotSQLitePreservesAnExistingSidecarBeyondPathLimit(t *testing.T) {
+	_, deep, short := deepCaptureDirectory(t)
+	dir := filepath.Join(deep, "dest")
+	name := strings.Repeat("n", 1021-len(dir)-1)
+	long := filepath.Join(dir, name)
+	usable := filepath.Join(short, "dest", name)
+	writeFile(t, usable, "database")
+	dest := t.TempDir()
+	opts := SQLiteSnapshotOptions{SourcePath: long, DestinationDir: dest, Name: "copy"}
+	snapshot, err := SnapshotSQLite(opts)
+	if err != nil || len(snapshot.Files) != 1 {
+		t.Fatalf("capture with absent sidecars: %+v, %v", snapshot, err)
+	}
+	writeFile(t, usable+"-wal", "wal")
+	if _, err := os.Stat(long + "-wal"); !errors.Is(err, syscall.ENAMETOOLONG) {
+		t.Fatalf("expected the full sidecar pathname to exceed the native limit: %v", err)
+	}
+	writeFile(t, snapshot.Path, "prior")
+	if got, err := SnapshotSQLite(opts); !errors.Is(err, syscall.ENAMETOOLONG) || got.Path != "" {
+		t.Fatalf("capture with an inaccessible existing sidecar: %+v, %v", got, err)
+	}
+	for path, want := range map[string]string{snapshot.Path: "prior", usable: "database", usable + "-wal": "wal"} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != want {
+			t.Fatalf("read %q: %q, %v", path, data, err)
+		}
+	}
+	if err := os.Remove(snapshot.Path); err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyDir(t, dest)
+}
