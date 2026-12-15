@@ -985,3 +985,51 @@ func TestPruneKeepsPublishedAttachmentStorageLinks(t *testing.T) {
 		t.Fatalf("restored attachment = %q, %v", b, err)
 	}
 }
+
+func TestRestoreKeepsLongAttachmentSpellingsDistinct(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		cfg := profileConfig(t, profile)
+		source := filepath.Join(t.TempDir(), "source")
+		if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		name := strings.Repeat("a", 255)
+		m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stored := range []string{name, strings.ToUpper(name)} {
+			target := t.TempDir()
+			previous := filepath.Join(target, stored)
+			if err := os.WriteFile(previous, []byte("previous"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			requested := filepath.Join(target, name)
+			_, err := os.Stat(requested)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			alias := stored != name && err == nil
+			count, err := RestoreFiles(t.Context(), cfg, m, target)
+			if alias {
+				if count != 0 || err == nil {
+					t.Fatalf("profile %q published through a long-name alias: %d, %v", profile, count, err)
+				}
+			} else if count != 1 || err != nil {
+				t.Fatalf("profile %q long-name restore: %d, %v", profile, count, err)
+			}
+			want := "previous"
+			if stored == name {
+				want = "replacement"
+			}
+			if got, err := os.ReadFile(previous); err != nil || string(got) != want {
+				t.Fatalf("profile %q stored name contains %q, %v; want %q", profile, got, err, want)
+			}
+			if !alias {
+				if got, err := os.ReadFile(requested); err != nil || string(got) != "replacement" {
+					t.Fatalf("profile %q requested name contains %q, %v", profile, got, err)
+				}
+			}
+		}
+	}
+}
