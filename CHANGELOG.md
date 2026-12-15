@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the record directory when the reserved attachment directory links to one of its ancestors.
+
 - Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.
 
 - Check the current spelling of existing Windows restore destinations after a case-only rename and permit restores into newly created children when listing the parent is denied.

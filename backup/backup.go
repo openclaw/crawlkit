@@ -787,6 +787,10 @@ func removeStaleShards(ctx context.Context, repo string, shards []ShardEntry) er
 		return err
 	}
 	if reserved != nil && reserved.IsDir() {
+		inside, err := directoryHasAncestor(root, reserved)
+		if err != nil || inside {
+			return err
+		}
 		keep[filesRoot] = true
 	}
 	var stale []string

@@ -1057,3 +1057,25 @@ func TestRestoreKeepsLongAttachmentSpellingsDistinct(t *testing.T) {
 		}
 	}
 }
+
+func TestPrunePreservesDataBelowAttachmentRoot(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.Mkdir(data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(data, "files")); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(data, "unclaimed.age")
+	if err := os.WriteFile(name, []byte("attachment"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(root, nil); err != nil {
+		t.Fatal(err)
+	}
+	viaFiles := filepath.Join(data, "files", "data", "unclaimed.age")
+	if contents, err := os.ReadFile(viaFiles); err != nil || string(contents) != "attachment" {
+		t.Fatalf("reserved attachment after pruning = %q, %v", contents, err)
+	}
+}
