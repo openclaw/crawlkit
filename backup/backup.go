@@ -698,10 +698,6 @@ func removePreviousBackupFiles(ctx context.Context, repo string, previous, curre
 }
 
 func removeStaleShards(ctx context.Context, repo string, shards []ShardEntry) error {
-	return removeStaleBackupFiles(ctx, repo, shards, nil, false)
-}
-
-func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntry, files []FileEntry, manageFiles bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -712,7 +708,7 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 	if err != nil {
 		return err
 	}
-	keep, err := backupObjectPaths(repo, Manifest{Shards: shards, Files: files})
+	keep, err := backupObjectPaths(repo, Manifest{Shards: shards})
 	if err != nil {
 		return err
 	}
@@ -723,12 +719,13 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 		}
 		return err
 	}
-	var reserved os.FileInfo
-	if !manageFiles {
-		reserved, err = os.Stat(filepath.Join(root, "files"))
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
+	filesRoot := filepath.Join(root, "files")
+	reserved, err := os.Stat(filesRoot)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if reserved != nil && reserved.IsDir() {
+		keep[filesRoot] = true
 	}
 	var stale []string
 	if err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -757,6 +754,26 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 	}); err != nil {
 		return err
 	}
+	if len(stale) == 0 {
+		return nil
+	}
+	// The attachment subtree is unmanaged by record pruning. A published
+	// attachment or its index may reach another entry through a directory link.
+	current, err := ReadManifest(repo)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	attachments := Manifest{Files: current.Files}
+	for _, entry := range current.Shards {
+		if entry.Table == fileIndexTable {
+			attachments.Shards = append(attachments.Shards, entry)
+		}
+	}
+	paths, err := backupObjectPaths(repo, attachments)
+	if err != nil {
+		return err
+	}
+	maps.Copy(keep, paths)
 	stale, err = unretainedBackupPaths(ctx, keep, stale)
 	if err != nil {
 		return err

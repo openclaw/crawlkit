@@ -953,3 +953,36 @@ func TestPruneUnlinksOnlyUnusedSymlinks(t *testing.T) {
 		}
 	}
 }
+
+func TestPruneKeepsPublishedAttachmentStorageLinks(t *testing.T) {
+	cfg := publicationConfig(t)
+	data := filepath.Join(cfg.Repo, "data")
+	files := filepath.Join(data, "files")
+	if err := os.MkdirAll(filepath.Join(files, "store"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("files/store", filepath.Join(data, "bridge.age")); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink("../bridge.age", filepath.Join(files, "objects")); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "attachment")
+	if err := os.WriteFile(source, []byte("retained"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: "picture", Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(cfg.Repo, m.Shards); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	if n, err := RestoreFiles(t.Context(), cfg, m, dest); n != 1 || err != nil {
+		t.Fatalf("restore after pruning = %d, %v", n, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "picture")); err != nil || string(b) != "retained" {
+		t.Fatalf("restored attachment = %q, %v", b, err)
+	}
+}
