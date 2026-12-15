@@ -337,3 +337,22 @@ func requireUnitVector(values []float32) {
 		}
 	}
 }
+
+func TestExactSearchIncludesSelfAtUnitCutoff(t *testing.T) {
+	one := 1.0
+	for _, query := range [][]float32{{1, 1}, {1, 1, 1}, {1e30, 1e-30}, {1e-30, -1e-30}} {
+		copyOfQuery := append([]float32(nil), query...)
+		other := append([]float32(nil), query...)
+		other[0] = -other[0]
+		got, err := Search(t.Context(), query, []SearchCandidate[string]{
+			{Item: "other", Vector: other}, {Item: "self", Vector: copyOfQuery},
+		}, SearchOptions[string]{MinScore: &one})
+		if err != nil || len(got) != 1 || got[0].Item != "self" || got[0].Score != 1 {
+			t.Fatalf("query %v: results %+v, error %v", query, got, err)
+		}
+	}
+	score, err := CosineSimilarity([]float32{1, 1, 1}, math.Sqrt(3), []float32{-1, -1, -1})
+	if err != nil || score < -1 || score > 1 {
+		t.Fatalf("out-of-range cosine %v, error %v", score, err)
+	}
+}

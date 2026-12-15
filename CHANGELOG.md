@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep finite cosine scores in range and return an exact unit score when searching for the query vector itself.
+
 - Place NaN scores after ordered scores in top-k and reciprocal-rank fusion results, preserving tie order.
 
 - Reject incomplete TurboVec bridge responses before a missing index or score can select the wrong candidate.

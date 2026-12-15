@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -73,7 +74,16 @@ func CosineSimilarity(query []float32, queryNorm float64, candidate []float32) (
 	if candidateNorm == 0 {
 		return 0, errors.New("candidate vector is zero")
 	}
-	return dot / (queryNorm * candidateNorm), nil
+	score := dot / (queryNorm * candidateNorm)
+	if math.IsNaN(score) || math.IsInf(score, 0) {
+		return score, nil
+	}
+	// Rounding two square roots can put a self-match below a unit cutoff.
+	// Dot and squared length agree for identical vectors in both kernels.
+	if score < 1 && dot == sum && slices.Equal(query, candidate) && queryNorm == Norm(query) {
+		return 1, nil
+	}
+	return max(-1, min(1, score)), nil
 }
 
 func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool) []Scored[T] {
