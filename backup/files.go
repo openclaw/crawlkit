@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -721,6 +722,12 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 	// Ask for the selected entry's current spelling before trusting any listing.
 	if runtime.GOOS == "windows" {
 		stored, err := storedLeaf(backupEntry{path, info})
+		// A Windows listing here contains only entries this restore created.
+		// Permit their exact names if the parent denies enumeration and its
+		// identity and timestamp still match the recorded creation.
+		if errors.Is(err, os.ErrPermission) && listing.names[name] {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
