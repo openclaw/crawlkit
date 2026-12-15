@@ -947,6 +947,14 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinnedDir, err := os.Stat(filepath.Dir(uncreated))
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalDir, err := os.Stat(original)
+	if err != nil || !os.SameFile(originalDir, pinnedDir) {
+		t.Fatalf("resolved missing database parent %q does not identify %q: %v", filepath.Dir(uncreated), original, err)
+	}
 	st, err := Open(ctx, Options{Path: "db"})
 	if err != nil {
 		t.Fatal(err)

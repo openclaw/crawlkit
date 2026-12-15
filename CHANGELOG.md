@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction. Reject resolved targets whose trailing spaces or dots would redirect SQLite to a neighboring file.
+
 - Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.
 
 - Capture main-only SQLite databases on APFS, HFS and supported local Linux filesystems when the spelling and component limit rule out an optional sidecar.
