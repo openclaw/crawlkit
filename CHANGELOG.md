@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
+
 - Reject mapped sync-state fields that refer to the same SQLite column before storing a cursor.
 - Reject repeated SQLite tables in snapshot export requests before writing a pack.
 
