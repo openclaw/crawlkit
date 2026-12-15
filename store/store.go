@@ -331,6 +331,9 @@ func validatePath(path string) error {
 		return fmt.Errorf("sqlite path contains a NUL byte: %w", syscall.EINVAL)
 	}
 	if runtime.GOOS == "windows" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		if volume := filepath.VolumeName(path); len(volume) == 2 && volume[1] == ':' {
+			path = path[2:]
+		}
 		for _, component := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
 			if component != "." && component != ".." && strings.TrimRight(component, " .") != component {
 				return fmt.Errorf("sqlite path has ambiguous trailing spaces or dots on Windows: %q", component)
