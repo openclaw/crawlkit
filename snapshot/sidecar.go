@@ -181,7 +181,13 @@ func copyFingerprintFile(source string, root *os.Root, target string) (int64, st
 		return 0, "", err
 	}
 	defer in.Close()
-	tmpPath := filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".tmp-"+rand.Text())
+	// Keep the staged name short and distinct from the destination, including
+	// when the two names are compared on a case-insensitive filesystem.
+	prefix := "..sidecar-"
+	if strings.HasPrefix(filepath.Base(target), "..") {
+		prefix = ".sidecar-"
+	}
+	tmpPath := filepath.Join(filepath.Dir(target), prefix+rand.Text())
 	tmp, err := createPrivateFile(root, tmpPath)
 	if err != nil {
 		return 0, "", err
