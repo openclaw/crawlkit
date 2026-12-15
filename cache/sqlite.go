@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -88,7 +90,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	result := SQLiteSnapshot{SourcePath: source, Path: filepath.Join(destination, name)}
 	copiedSuffixes := map[string]bool{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		size, copied, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes)
+		size, copied, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes, suffix != "")
 		if err != nil {
 			return SQLiteSnapshot{}, err
 		}
@@ -117,7 +119,7 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 	var old, published []string
 	for _, suffix := range suffixes {
 		info, err := os.Lstat(target + suffix)
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || (suffix != "" && absentLongSidecar(target+suffix, err)) {
 			continue
 		}
 		if err != nil {
@@ -245,10 +247,33 @@ func validateSQLitePath(path string) error {
 	return nil
 }
 
-func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error) {
+// Confirm a failed optional lookup relative to its directory. A long full
+// pathname alone does not establish that a WAL or SHM entry is absent.
+func absentLongSidecar(path string, lookupErr error) bool {
+	tooLong := func(err error) bool {
+		// Win32 reports ERROR_FILENAME_EXCED_RANGE for this lookup.
+		return errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(206)))
+	}
+	if !tooLong(lookupErr) {
+		return false
+	}
+	dir, leaf := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	_, err = root.Lstat(leaf)
+	return errors.Is(err, os.ErrNotExist) || tooLong(err)
+}
+
+func copyOptionalFile(source, target string, maxBytes int64, sidecar bool) (int64, bool, error) {
 	in, err := os.Open(source) // #nosec G304 -- caller explicitly selects the local SQLite source.
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || (sidecar && absentLongSidecar(source, err)) {
 			return 0, false, nil
 		}
 		return 0, false, fmt.Errorf("open sqlite snapshot source: %w", err)

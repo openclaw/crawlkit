@@ -146,3 +146,19 @@ func TestLongCaptureNamesDoNotLimitStaging(t *testing.T) {
 		}
 	})
 }
+
+func TestSQLiteMainOnlyAtFilenameLimit(t *testing.T) {
+	dir := t.TempDir()
+	name := strings.Repeat("x", 255)
+	source := filepath.Join(dir, name)
+	if err := os.WriteFile(source, []byte("main"), 0o600); err != nil {
+		t.Skipf("filesystem does not support a 255-byte name: %v", err)
+	}
+	dest := t.TempDir()
+	for range 2 {
+		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dest})
+		if err != nil || len(snap.Files) != 1 || snap.SizeBytes != 4 {
+			t.Fatalf("main-only capture = %+v, %v", snap, err)
+		}
+	}
+}
