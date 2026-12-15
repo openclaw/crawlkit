@@ -111,5 +111,5 @@ func recordIsStale(found bool, updatedAt time.Time, maxAge time.Duration, now fu
 	if maxAge <= 0 {
 		return false
 	}
-	return now().UTC().Sub(updatedAt) > maxAge
+	return now().UTC().After(updatedAt.Add(maxAge))
 }

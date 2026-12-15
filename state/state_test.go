@@ -248,3 +248,38 @@ func TestMappedReadsReportMissingColumns(t *testing.T) {
 		t.Errorf("read missing entity cursor = %#v, %t, %v", row, found, err)
 	}
 }
+
+func TestMaximumCursorAge(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := EnsureSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	updated := time.Date(1600, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := updated
+	s := NewWithClock(db, func() time.Time { return now })
+	if err := s.Set(ctx, "source", "item", "id", "value"); err != nil {
+		t.Fatal(err)
+	}
+	const maxAge time.Duration = 1<<63 - 1
+	deadline := updated.Add(maxAge)
+	for _, tc := range []struct {
+		at    time.Time
+		stale bool
+	}{
+		{deadline.Add(-time.Nanosecond), false},
+		{deadline, false},
+		{deadline.Add(time.Nanosecond), true},
+		{updated.AddDate(400, 0, 0), true},
+	} {
+		now = tc.at
+		got, err := s.IsStale(ctx, "source", "item", "id", maxAge)
+		if err != nil || got != tc.stale {
+			t.Errorf("stale at %s = %t, %v; want %t", now, got, err, tc.stale)
+		}
+	}
+}

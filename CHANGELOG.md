@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expire sync cursors past the maximum representable duration while keeping the exact age boundary fresh.
+
 - Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
 
 - Reject mapped sync-state fields that refer to the same SQLite column before storing a cursor.
