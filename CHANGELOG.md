@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve owner access to stable cache copies when the process umask masks owner permissions.
+
 - Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
 
 - Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.

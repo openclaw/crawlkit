@@ -15,6 +15,11 @@ func makeStableDir(parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// MkdirTemp applies the process umask, including to the owner bits.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
 	resolved, err := pathjoin.ResolveDir(dir)
 	if err != nil {
 		_ = os.Remove(dir)

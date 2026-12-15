@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -319,6 +320,12 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 	out, err := os.OpenFile(f.copy, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return false, "", fmt.Errorf("create stable copy: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := out.Chmod(0o600); err != nil {
+			_ = out.Close()
+			return false, "", fmt.Errorf("chmod stable copy: %w", err)
+		}
 	}
 	// Copy at most the approved size plus one byte, so a source that keeps
 	// growing cannot outrun the size and space checks; the extra byte shows
