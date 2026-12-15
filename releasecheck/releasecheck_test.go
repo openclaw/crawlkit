@@ -320,10 +320,16 @@ func TestVersionLess(t *testing.T) {
 		{"v1.0.0", "v1.0.0-rc.1", false},
 		{"v1.0.0-rc.1", "v1.0.0-rc.2", true},
 		{"dev", "v1.0.0", false},
+		{"v99999999999999999999", "v100000000000000000000", true},
+		{"v1.0-rc.99999999999999999999", "v1.0-rc.100000000000000000000", true},
+		{"v1.0-99999999999999999999", "v1.0-1beta", true},
+		{"v1.0-1", "v1.0--1", true},
+		{"v1.0--1", "v1.0-1", false},
+		{"01.02.00", "1.2", false},
 	}
 	for _, tt := range tests {
 		if got := versionLess(tt.current, tt.latest); got != tt.want {
-			t.Fatalf("versionLess(%q, %q) = %v, want %v", tt.current, tt.latest, got, tt.want)
+			t.Errorf("versionLess(%q, %q) = %v, want %v", tt.current, tt.latest, got, tt.want)
 		}
 	}
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
+
 - Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
 
 - Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
