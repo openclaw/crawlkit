@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove SQLite sidecars from the selected mirror directory when the path traverses a symlink followed by a parent component.
+
 - Report cancellation and Git lookup failures during write sync before an archive branch can be mistaken for a local-only branch.
 
 - Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.

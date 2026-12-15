@@ -1196,6 +1196,45 @@ func TestSyncCurrentForWritePreservesLegacyBranch(t *testing.T) {
 	}
 }
 
+func TestCleanSQLiteSidecarsWalksPhysicalParent(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	base := t.TempDir()
+	selected := filepath.Join(base, "selected")
+	child := filepath.Join(selected, "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "alias")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{base, selected} {
+		if err := os.WriteFile(filepath.Join(dir, "archive.db-wal"), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := link + "/.."
+	removed, err := CleanSQLiteSidecars(root)
+	if err != nil || removed != 1 {
+		t.Fatalf("cleanup = %d, %v; want one removed sidecar", removed, err)
+	}
+	if _, err := os.Stat(filepath.Join(selected, "archive.db-wal")); !os.IsNotExist(err) {
+		t.Fatalf("selected sidecar still exists: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(base, "archive.db-wal")); err != nil || string(data) != "fixture" {
+		t.Fatalf("neighboring sidecar changed: %q, %v", data, err)
+	}
+	// WalkDir leaves terminal directory symlinks alone.
+	if err := os.Symlink(base, filepath.Join(selected, "terminal")); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := CleanSQLiteSidecars(root + "/terminal"); err != nil || removed != 0 {
+		t.Fatalf("terminal symlink cleanup = %d, %v", removed, err)
+	}
+}
+
 func TestCleanSQLiteSidecarsPreservesSelectedRoot(t *testing.T) {
 	roots := []string{" share"}
 	if runtime.GOOS != "windows" {
