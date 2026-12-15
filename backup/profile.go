@@ -97,7 +97,7 @@ func RecipientFromIdentityProfile(path string, profile CryptoProfile) (string, e
 	if _, err := FormatForProfile(profile); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(expandHome(path))
+	_, data, err := readConfiguredIdentity(path)
 	if err != nil {
 		return "", err
 	}
@@ -110,11 +110,11 @@ func EnsureIdentityProfile(path string, profile CryptoProfile) (string, error) {
 	if profile == CryptoProfileClassic {
 		return EnsureIdentity(path)
 	}
-	path = expandHome(path)
 	if _, err := FormatForProfile(profile); err != nil {
 		return "", err
 	}
-	if data, err := os.ReadFile(path); err == nil {
+	path, data, err := readConfiguredIdentity(path)
+	if err == nil {
 		_, recipient, err := parseProfileIdentity(data, profile)
 		return recipient, err
 	} else if !os.IsNotExist(err) {

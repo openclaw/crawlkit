@@ -17,9 +17,49 @@ import (
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
+func identityLocations(p string) (selected, previous string) {
+	after, expanded := strings.CutPrefix(p, "~/")
+	if !expanded && p != "~" {
+		return p, p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p, p
+	}
+	if p == "~" {
+		return home, home
+	}
+	previous = filepath.Join(home, after)
+	if pathjoin.HasPOSIXParent(home) || pathjoin.HasPOSIXParent(after) {
+		return strings.TrimRight(home, "/") + "/" + after, previous
+	}
+	return previous, previous
+}
+
+// Older home expansion cleaned parent components before opening the identity.
+// If that spelling selected a different key, require an explicit migration.
+func readConfiguredIdentity(configured string) (string, []byte, error) {
+	path, previous := identityLocations(configured)
+	data, err := os.ReadFile(path) // #nosec G304 -- configured local age identity.
+	if !os.IsNotExist(err) || previous == path {
+		return path, data, err
+	}
+	if _, statErr := os.Stat(previous); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return path, nil, err
+		}
+		return path, nil, statErr
+	}
+	// A concurrent creator may have published the selected identity during Stat.
+	if data, err := os.ReadFile(path); !os.IsNotExist(err) { // #nosec G304 -- configured local age identity.
+		return path, data, err
+	}
+	return path, nil, fmt.Errorf("backup identity exists at the previous location %q; configure that explicit path to keep the original recipient", previous)
+}
+
 func EnsureIdentity(path string) (string, error) {
-	path = expandHome(path)
-	if data, err := os.ReadFile(path); err == nil { // #nosec G304 -- path is the configured local age identity file.
+	path, data, err := readConfiguredIdentity(path)
+	if err == nil {
 		identity, err := parseIdentity(data)
 		if err != nil {
 			return "", err
@@ -79,7 +119,7 @@ func publishIdentity(path, secret, recipient string, profile CryptoProfile) (str
 }
 
 func RecipientFromIdentity(path string) (string, error) {
-	data, err := os.ReadFile(expandHome(path))
+	_, data, err := readConfiguredIdentity(path)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +177,7 @@ func decryptShard(ciphertext []byte, identityPath string) ([]byte, error) {
 }
 
 func decryptShardProfile(ciphertext []byte, identityPath string, profile CryptoProfile) ([]byte, error) {
-	data, err := os.ReadFile(expandHome(identityPath)) // #nosec G304 -- path is the configured local age identity file.
+	_, data, err := readConfiguredIdentity(identityPath)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +210,7 @@ func verifiedStoredPayload(ctx context.Context, cfg Config, target, hash string,
 	if size < 0 || ctx.Err() != nil {
 		return false
 	}
-	data, err := os.ReadFile(expandHome(cfg.Identity)) // #nosec G304 -- path is the configured local age identity file.
+	_, data, err := readConfiguredIdentity(cfg.Identity)
 	if err != nil {
 		return false
 	}

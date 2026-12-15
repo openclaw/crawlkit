@@ -38,7 +38,7 @@
 
 - Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
 
-- Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component.
+- Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component. If an earlier version created a key at a different location for the same home-relative setting, the error includes its previous path. Configure that explicit path to retain the existing recipient and read its archives.
 
 - Refresh row counts and table names when a backup reuses a verified encrypted shard.
 
