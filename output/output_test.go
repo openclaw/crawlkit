@@ -2,6 +2,8 @@ package output
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -44,5 +46,18 @@ func TestUsageError(t *testing.T) {
 	_, err := Resolve("xml", false)
 	if !IsUsage(err) {
 		t.Fatalf("expected usage error, got %v", err)
+	}
+}
+
+func TestIsUsageRecognizesPointerAndValue(t *testing.T) {
+	cause := errors.New("missing argument")
+	for _, err := range []error{UsageError{cause}, &UsageError{cause}} {
+		wrapped := fmt.Errorf("command: %w", err)
+		if !IsUsage(wrapped) || !IsUsage(errors.Join(cause, wrapped)) || !errors.Is(wrapped, cause) {
+			t.Errorf("lost usage classification or cause for %T", err)
+		}
+	}
+	if IsUsage(cause) || IsUsage(nil) {
+		t.Fatal("classified unrelated or absent error as a usage failure")
 	}
 }

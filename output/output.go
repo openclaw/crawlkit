@@ -84,6 +84,7 @@ func validLogLabel(label string) bool {
 }
 
 func IsUsage(err error) bool {
-	var usage UsageError
-	return errors.As(err, &usage)
+	var ptr *UsageError
+	var value UsageError
+	return errors.As(err, &ptr) || errors.As(err, &value)
 }
