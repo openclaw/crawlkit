@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Capture main-only SQLite databases on Windows when the volume confirms that the optional sidecar name exceeds its component limit.
+
 - Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.
 
 - Preserve the record directory when the reserved attachment directory links to one of its ancestors. Pruning beside an ordinary attachment directory also works from a working directory whose parent denies traversal.
