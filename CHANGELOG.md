@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject tree and commit objects when reading a historical file, including directories and submodule commits.
+
 - Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
 
 - Preserve the previous snapshot when manifest text contains invalid UTF-8 that would change a name, path, or map key during JSON encoding.
