@@ -2,8 +2,10 @@ package releasecheck
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,6 +110,7 @@ func TestCheckIgnoresFutureDatedCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := json.Marshal(cacheFile{
+		SourceSHA256:  fmt.Sprintf("%x", sha256.Sum256([]byte(releaseEndpoint("openclaw", "gitcrawl")))),
 		CheckedAt:     now.Add(time.Hour),
 		LatestVersion: "v0.3.9",
 		LatestURL:     "https://example.invalid/stale",
@@ -159,8 +162,17 @@ func TestCheckSkipsDevelopmentVersions(t *testing.T) {
 }
 
 func TestNotifyWritesOnlyWhenAllowedAndOutdated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("unexpected cache miss")
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	oldAPI := GitHubAPI
+	GitHubAPI = server.URL
+	t.Cleanup(func() { GitHubAPI = oldAPI })
 	cacheDir := t.TempDir()
 	cache := cacheFile{
+		SourceSHA256:  fmt.Sprintf("%x", sha256.Sum256([]byte(releaseEndpoint("openclaw", "discrawl")))),
 		CheckedAt:     time.Now(),
 		LatestVersion: "v0.9.0",
 		LatestURL:     "https://github.com/openclaw/discrawl/releases/tag/v0.9.0",
@@ -324,5 +336,44 @@ func TestStatusText(t *testing.T) {
 	skipped := StatusText("gitcrawl", "", Result{Skipped: true, Reason: "development version"})
 	if !strings.Contains(skipped, "update check skipped: development version") {
 		t.Fatalf("skipped = %q", skipped)
+	}
+}
+
+func TestReleaseCacheRequiresMatchingSource(t *testing.T) {
+	tags := map[string]string{
+		"/repos/first/one/releases/latest": "v2", "/repos/second/one/releases/latest": "v3",
+		"/repos/second/two/releases/latest": "v4", "/another-api/repos/second/two/releases/latest": "v5",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(latestRelease{TagName: tags[r.URL.Path], HTMLURL: r.URL.Path})
+	}))
+	defer server.Close()
+	savedAPI := GitHubAPI
+	t.Cleanup(func() { GitHubAPI = savedAPI })
+	GitHubAPI = server.URL
+	opts := Options{AppName: "fixture", Owner: "first", Repo: "one", CacheDir: t.TempDir(), CurrentVersion: "v1", Client: server.Client()}
+	now := time.Now()
+	opts.Now = func() time.Time { return now }
+	// A record from a previous version carries no release source.
+	writeCache(opts, cacheFile{CheckedAt: now, LatestVersion: "v100"})
+	for _, tc := range []struct{ owner, repo, version string }{
+		{"first", "one", "v2"}, {"second", "one", "v3"}, {"second", "two", "v4"},
+	} {
+		opts.Owner, opts.Repo = tc.owner, tc.repo
+		got, err := Check(t.Context(), opts)
+		if err != nil || got.FromCache || got.LatestVersion != tc.version {
+			t.Fatalf("check %s/%s = %+v, %v", tc.owner, tc.repo, got, err)
+		}
+		opts.CurrentVersion = tc.version
+		got, err = Check(t.Context(), opts)
+		if err != nil || !got.FromCache || got.UpdateAvailable || got.LatestVersion != tc.version {
+			t.Fatalf("repeat check = %+v, %v", got, err)
+		}
+	}
+	GitHubAPI = server.URL + "/another-api"
+
+	got, err := Check(t.Context(), opts)
+	if err != nil || got.FromCache || got.LatestVersion != "v5" {
+		t.Fatalf("changed API = %+v, %v", got, err)
 	}
 }

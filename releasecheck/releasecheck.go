@@ -2,6 +2,7 @@ package releasecheck
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,6 +60,7 @@ type Result struct {
 }
 
 type cacheFile struct {
+	SourceSHA256  string    `json:"source_sha256,omitempty"`
 	CheckedAt     time.Time `json:"checked_at"`
 	LatestVersion string    `json:"latest_version"`
 	LatestURL     string    `json:"latest_url"`
@@ -88,8 +90,10 @@ func Check(ctx context.Context, opts Options) (Result, error) {
 		return result, ErrSkipped
 	}
 
+	endpoint := releaseEndpoint(opts.Owner, opts.Repo)
+	source := fmt.Sprintf("%x", sha256.Sum256([]byte(endpoint)))
 	if !opts.Force {
-		if cached, ok := readCache(opts); ok {
+		if cached, ok := readCache(opts); ok && cached.SourceSHA256 == source {
 			age := opts.Now().Sub(cached.CheckedAt)
 			if age >= 0 && age < opts.Interval {
 				result.CheckedAt = cached.CheckedAt
@@ -102,7 +106,7 @@ func Check(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
-	latest, err := fetchLatest(ctx, opts)
+	latest, err := fetchLatest(ctx, opts, endpoint)
 	if err != nil {
 		return result, err
 	}
@@ -111,6 +115,7 @@ func Check(ctx context.Context, opts Options) (Result, error) {
 	result.LatestURL = latest.HTMLURL
 	result.UpdateAvailable = versionLess(current, result.LatestVersion)
 	writeCache(opts, cacheFile{
+		SourceSHA256:  source,
 		CheckedAt:     result.CheckedAt,
 		LatestVersion: result.LatestVersion,
 		LatestURL:     result.LatestURL,
@@ -222,8 +227,11 @@ func normalizeOptions(opts Options) Options {
 	return opts
 }
 
-func fetchLatest(ctx context.Context, opts Options) (latestRelease, error) {
-	url := fmt.Sprintf("%s/repos/%s/%s/releases/latest", GitHubAPI, opts.Owner, opts.Repo)
+func releaseEndpoint(owner, repo string) string {
+	return fmt.Sprintf("%s/repos/%s/%s/releases/latest", GitHubAPI, owner, repo)
+}
+
+func fetchLatest(ctx context.Context, opts Options, url string) (latestRelease, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return latestRelease{}, err

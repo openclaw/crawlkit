@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
+
 - Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
 
 - Reject extra documents and malformed trailing data in embedding responses, preserve response-body read failures, and scan trailing whitespace in one pass.
