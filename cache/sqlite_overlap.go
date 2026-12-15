@@ -1,9 +1,11 @@
 package cache
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
@@ -167,6 +169,13 @@ func checkSQLiteDirectoryLink(target string, entry os.FileInfo, paths ...string)
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {
 			continue
+		}
+		if errors.Is(err, os.ErrPermission) {
+			// On POSIX an ancestor can deny stat and still reveal that it
+			// is not a symlink: readlink returns EINVAL for ordinary entries.
+			if _, linkErr := os.Readlink(path); errors.Is(linkErr, syscall.EINVAL) {
+				continue
+			}
 		}
 		if err != nil {
 			return err

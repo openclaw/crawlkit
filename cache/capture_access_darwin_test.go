@@ -41,6 +41,20 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 				t.Fatalf("read capture %s: %q, %v", path, data, err)
 			}
 		}
+		// A stale destination sidecar may link to a directory the source
+		// reaches directly. Traversal of its parent requires no metadata.
+		src := filepath.Join(guarded, "ordinary", "input")
+		dst := filepath.Join(base, "destination")
+		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: src, DestinationDir: dst, Name: "copy.db"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body, err := os.ReadFile(snap.Path); err != nil || string(body) != "database" {
+			t.Fatalf("capture under restricted ancestor: %q, %v", body, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dst, "copy.db-wal")); !os.IsNotExist(err) {
+			t.Fatalf("stale destination sidecar: %v", err)
+		}
 		return
 	}
 
@@ -58,6 +72,14 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(base, "input"), "data")
+	writeFile(t, filepath.Join(guarded, "ordinary", "input"), "database")
+	dst := filepath.Join(base, "destination")
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(guarded, "ordinary"), filepath.Join(dst, "copy.db-wal")); err != nil {
+		t.Fatal(err)
+	}
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-metadata (literal %q))", guarded)
 	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestCaptureThroughMetadataRestrictedAncestor$", "--", "capture-access-child", base)
 	if out, err := cmd.CombinedOutput(); err != nil {
