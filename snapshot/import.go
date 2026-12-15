@@ -25,6 +25,11 @@ func Import(ctx context.Context, opts ImportOptions) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
+	if opts.ImportRow == nil || (opts.DeleteTable == nil && len(opts.DeleteTables) == 0) {
+		if err := checkSQLiteTableNames(manifest.Tables, nil); err != nil {
+			return Manifest{}, err
+		}
+	}
 	deleteTables := opts.DeleteTables
 	if len(deleteTables) == 0 {
 		for _, table := range manifest.Tables {
@@ -103,6 +108,25 @@ func ImportIncremental(ctx context.Context, opts IncrementalImportOptions) (Mani
 	if plan.Full {
 		return Manifest{}, plan, errors.New("incremental import requires a non-full plan: " + plan.Reason)
 	}
+	// Row writers may map arbitrary logical names. With a custom row writer,
+	// only replacement deletes inferred from the plan can select a generic target.
+	if opts.ImportRow == nil {
+		if err := checkSQLiteTableNames(current.Tables, nil); err != nil {
+			return Manifest{}, plan, err
+		}
+	} else if opts.DeleteTable == nil {
+		deletes := make(map[string]bool)
+		for _, item := range plan.Tables {
+			if item.Mode == TableImportReplace {
+				deletes[sqlident.Key(item.Table.Name)] = true
+			}
+		}
+		if len(deletes) > 0 {
+			if err := checkSQLiteTableNames(current.Tables, deletes); err != nil {
+				return Manifest{}, plan, err
+			}
+		}
+	}
 	if !plan.Changed() {
 		return current, plan, nil
 	}
@@ -161,6 +185,24 @@ func ImportIncremental(ctx context.Context, opts IncrementalImportOptions) (Mani
 	}
 	committed = true
 	return current, plan, nil
+}
+
+// A nil selection checks all logical names that will be interpreted as SQLite
+// identifiers. A selected identity is checked against the whole manifest, so
+// a replacement cannot silently affect an alias skipped by an incremental plan.
+func checkSQLiteTableNames(tables []TableManifest, selection map[string]bool) error {
+	seen := make(map[string]string)
+	for _, table := range tables {
+		key := sqlident.Key(table.Name)
+		if selection != nil && !selection[key] {
+			continue
+		}
+		if prior, exists := seen[key]; exists {
+			return fmt.Errorf("table names %q and %q select the same SQLite table", prior, table.Name)
+		}
+		seen[key] = table.Name
+	}
+	return nil
 }
 
 func importTable(ctx context.Context, tx *sql.Tx, rootDir string, table TableManifest, filter RowFilter, importRow RowImportFunc, progress func(ImportProgress)) (int, error) {
