@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
+
 - Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
 
 - Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
