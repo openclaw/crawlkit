@@ -919,6 +919,10 @@ func TestSyncCurrentForWritePreservesLegacyBranch(t *testing.T) {
 	if err := run(ctx, "", "git", "clone", "--branch", "legacy", remote, repo); err != nil {
 		t.Fatal(err)
 	}
+	// A tag with the same name makes symbolic-ref --short report "heads/legacy".
+	if err := run(ctx, repo, "git", "tag", "legacy"); err != nil {
+		t.Fatal(err)
+	}
 	writeTestCommit(t, ctx, seedOpts, "remote.txt", "remote\n", "archive: remote")
 	if err := PushAtomic(ctx, seedOpts, "HEAD"); err != nil {
 		t.Fatal(err)

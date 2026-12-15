@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sync the checked-out archive branch when a local tag has the same name.
+
 - Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
 
 - Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
