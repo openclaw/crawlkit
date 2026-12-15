@@ -664,3 +664,50 @@ func TestEnsureSchemaVersionDoesNotOverwriteConcurrentUpgrade(t *testing.T) {
 		t.Errorf("schema version = %d, %v; want 3", got, err)
 	}
 }
+
+func TestSchemaVersionRecognizesSQLiteIdentifierCase(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "version.db")
+	st, err := Open(ctx, Options{Path: path, Schema: "create table SCHEMA_MIGRATIONS(version integer); insert into SCHEMA_MIGRATIONS values(9); create table retained(v);"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	version, err := st.SchemaVersion(ctx)
+	if err != nil || version != 9 {
+		t.Errorf("version = %d, %v; want 9", version, err)
+	}
+	rejected, err := Open(ctx, Options{Path: path, SchemaVersion: 8, Schema: "insert into retained values(1)"})
+	if rejected != nil {
+		rejected.Close()
+	}
+	if err == nil {
+		t.Fatal("accepted a newer schema")
+	}
+	var n int
+	if err := st.DB().QueryRowContext(ctx, "select count(*) from retained").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rejected open applied its schema: count = %d, %v", n, err)
+	}
+}
+
+func TestSchemaVersionUsesMainDatabase(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "main.db"), SchemaVersion: 2, MaxOpenConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.DB().ExecContext(ctx, "create temp table schema_migrations(version integer); insert into temp.schema_migrations values(1)"); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 2 {
+		t.Errorf("read version %d, %v; want persistent version 2", version, err)
+	}
+	if err := st.EnsureSchemaVersion(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	var persistent, temporary int
+	if err := st.DB().QueryRowContext(ctx, "select (select version from main.schema_migrations), (select version from temp.schema_migrations)").Scan(&persistent, &temporary); err != nil || persistent != 3 || temporary != 1 {
+		t.Fatalf("upgraded versions = main %d, temp %d, error %v", persistent, temporary, err)
+	}
+}

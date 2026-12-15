@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
+
 - Preserve the selected POSIX directory when deriving config, database, cache, log and share paths from a base containing a symlink followed by `..`.
 
 - Create the selected database parent when its path traverses a symlink followed by `..`.
