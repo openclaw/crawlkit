@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report errors reading the selected branch's tracking configuration during mirror pull.
+
 - Preserve local commits when Git branch lookup fails during mirror pull.
 
 - Remove SQLite sidecars from the selected mirror directory when the path traverses a symlink followed by a parent component.
