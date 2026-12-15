@@ -41,3 +41,56 @@ func TestSnapshotSQLiteReportsFailedCaptureCleanup(t *testing.T) {
 		t.Fatalf("failed cleanup: %v\n%s", err, out)
 	}
 }
+
+func TestSnapshotSQLiteReportsReachableRollbackDirectory(t *testing.T) {
+	const child = "rollback-directory-child"
+	if len(os.Args) >= 3 && os.Args[len(os.Args)-2] == child {
+		base := os.Args[len(os.Args)-1]
+		dir := filepath.Join(base, "link") + "/../dest"
+		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: filepath.Join(base, "source"), DestinationDir: dir, Name: "copy.db"})
+		if err == nil || snap.Path != "" {
+			t.Fatalf("forced rollback: %+v, %v", snap, err)
+		}
+		_, tail, ok := strings.Cut(err.Error(), "recovery files retained at ")
+		if !ok {
+			t.Fatal(err)
+		}
+		location, _, ok := strings.Cut(tail, ": ")
+		if !ok {
+			t.Fatal(err)
+		}
+		recovery, err := os.OpenRoot(location)
+		if err != nil {
+			t.Fatalf("open reported directory %q: %v", location, err)
+		}
+		defer recovery.Close()
+		data, err := recovery.ReadFile("copy.db")
+		if err != nil || string(data) != "previous database" {
+			t.Fatalf("original database: %q, %v", data, err)
+		}
+		assertEmptyDir(t, filepath.Join(base, "dest"))
+		return
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"physical/inner", "physical/dest", "dest"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("physical/inner", filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(base, "source"), "new database")
+	target := filepath.Join(base, "physical", "dest", "copy.db")
+	writeFile(t, target, "previous database")
+	// Moving the old database aside is allowed. Both ways back to its
+	// fixed destination name (installing and restoring) must fail.
+	profile := fmt.Sprintf("(version 1)(allow default)(deny file-write-create (literal %q))", target)
+	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestSnapshotSQLiteReportsReachableRollbackDirectory$", "--", child, base)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("rollback location: %v\n%s", err, out)
+	}
+}
