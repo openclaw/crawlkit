@@ -51,3 +51,25 @@ func TestCopyLimitedStopsAfterOverflowProbe(t *testing.T) {
 		t.Fatalf("copy = %d, %t, %v, %q; unread = %d", copied, exceeded, err, target.String(), source.Len())
 	}
 }
+
+func TestStableCopyReadBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		approved int64
+		want     string
+	}{
+		{"empty approval", 0, "a"},
+		{"one growth byte", 2, "abc"},
+		{"exact", 4, "abcd"},
+		{"maximum", math.MaxInt64, "abcd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.NewReader("abcd")
+			var dst bytes.Buffer
+			n, err := copyStableBytes(t.Context(), &dst, src, make([]byte, 2), tc.approved)
+			if err != nil || n != int64(len(tc.want)) || dst.String() != tc.want || src.Len() != 4-len(tc.want) {
+				t.Fatalf("copied %q (%d bytes), %d unread, error %v; want %q", dst.String(), n, src.Len(), err, tc.want)
+			}
+		})
+	}
+}
