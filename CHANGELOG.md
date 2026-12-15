@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore attachments whose destination name occupies the filesystem’s full component length.
+
 - Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases. Pruning preserves the links and payload needed to read a retained ciphertext. Cleanup still removes obsolete hard-link names.
 
 - Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.

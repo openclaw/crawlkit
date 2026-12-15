@@ -859,3 +859,28 @@ func TestPruneKeepsCiphertextReadThroughLinks(t *testing.T) {
 		t.Fatalf("retained ciphertext: %q, %v", got, err)
 	}
 }
+
+func TestRestoreReplacesLongAttachmentName(t *testing.T) {
+	target := t.TempDir()
+	name := strings.Repeat("x", 255)
+	dest := filepath.Join(target, name)
+	if err := os.WriteFile(dest, []byte("previous"), 0o600); err != nil {
+		t.Skipf("volume does not support the destination name: %v", err)
+	}
+	cfg := publicationConfig(t)
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := RestoreFiles(t.Context(), cfg, m, target); err != nil || n != 1 {
+		t.Fatalf("restore = %d, %v", n, err)
+	}
+	b, err := os.ReadFile(dest)
+	if err != nil || string(b) != "replacement" {
+		t.Fatalf("restored file = %q, %v", b, err)
+	}
+}
