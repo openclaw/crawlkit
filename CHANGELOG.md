@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy.
+
 - Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory. Protect source entries reached through file links or alternate spellings, including WAL and SHM names that do not yet exist.
 
 - Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. With an unreadable destination directory, use the stored name on macOS and report any unavailable spelling during recovery.

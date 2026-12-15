@@ -99,7 +99,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	retainStage := false
 	defer func() {
 		if !retainStage {
-			_ = os.RemoveAll(stage)
+			_ = removeSQLiteStage(stage)
 		}
 	}()
 	for _, dir := range []string{"next", "previous"} {
@@ -137,11 +137,25 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err != nil {
 		return SQLiteSnapshot{}, err
 	}
-	if err := os.RemoveAll(stage); err != nil {
-		retainStage = true
+	retainStage = true // The committed result owns the outcome of the final cleanup.
+	if err := removeSQLiteStage(stage); err != nil {
 		return result, fmt.Errorf("sqlite snapshot committed; staging cleanup failed: %w", err)
 	}
 	return result, nil
+}
+
+// Remove the two owned staging subdirectories from inside the stage. Opening
+// the destination for a directory listing would require additional permissions.
+func removeSQLiteStage(stage string) error {
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return err
+	}
+	err = errors.Join(root.RemoveAll("next"), root.RemoveAll("previous"), root.Close())
+	if err != nil {
+		return err
+	}
+	return os.Remove(stage)
 }
 
 func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {
