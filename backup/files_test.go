@@ -653,7 +653,19 @@ func TestRestoreDirectoryCanCreateWithoutListingParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
-	if _, err := newRestoreDirectory(root).target("fresh/item"); err != nil {
+	cfg := publicationConfig(t)
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("contents"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	manifest, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: "fresh/item", Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := RestoreFiles(t.Context(), cfg, manifest, root); count != 1 || err != nil {
+		t.Fatalf("restore = %d, %v", count, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "fresh", "item")); err != nil || string(data) != "contents" {
+		t.Fatalf("restored bytes = %q, %v", data, err)
 	}
 }
