@@ -304,7 +304,7 @@ func TestRetryPauseAndPermanentFailure(t *testing.T) {
 		name    string
 		failure *Failure
 		want    string
-	}{{"retry", &Failure{Code: "temporary"}, "done"}, {"pause", &Failure{Code: "throttled", Pause: true, RetryAfter: 30 * time.Millisecond}, "done"}, {"permanent", &Failure{Code: "bad_input", Permanent: true}, "failed"}} {
+	}{{"typed nil", nil, "done"}, {"retry", &Failure{Code: "temporary"}, "done"}, {"pause", &Failure{Code: "throttled", Pause: true, RetryAfter: 30 * time.Millisecond}, "done"}, {"permanent", &Failure{Code: "bad_input", Permanent: true}, "failed"}} {
 		t.Run(test.name, func(t *testing.T) {
 			q := newQueue(t)
 			q.put(t, "a", "1", "a", Fresh)
@@ -315,7 +315,7 @@ func TestRetryPauseAndPermanentFailure(t *testing.T) {
 					first = time.Now()
 					return nil, test.failure
 				}
-				if test.failure.Pause && time.Since(first) < test.failure.RetryAfter {
+				if test.failure != nil && test.failure.Pause && time.Since(first) < test.failure.RetryAfter {
 					t.Error("ignored retry-after")
 				}
 				return upper(ctx, j)
