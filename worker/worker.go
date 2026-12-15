@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -398,7 +399,7 @@ func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 			r.mu.Unlock()
 		}
 		call, cancel := context.WithTimeout(ctx, r.opts.StoreTimeout)
-		accepted, err := r.queue.Retry(call, job, Retry{Now: now, At: at, Code: code, Permanent: permanent, CountAttempt: !failure.Pause})
+		accepted, err := r.queue.Retry(call, job, Retry{Now: now, At: at, Code: code, Permanent: permanent, CountAttempt: !failure.Pause && job.Attempts < math.MaxInt})
 		cancel()
 		if err != nil {
 			r.problem("queue_retry_failed")

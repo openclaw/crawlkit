@@ -844,5 +844,10 @@ func TestRetryAttemptThresholdDoesNotOverflow(t *testing.T) {
 		if s := r.Status(); s.Failed != 1 || s.Retried != 0 || q.count("failed") != 1 {
 			t.Errorf("attempts %d: %+v", attempts, s)
 		}
+		var stored int
+		var kind string
+		if err := q.db.QueryRow("select attempts,typeof(attempts) from tasks").Scan(&stored, &kind); err != nil || kind != "integer" || stored != math.MaxInt {
+			t.Errorf("previous %d: stored %d (%s), error %v", attempts, stored, kind, err)
+		}
 	}
 }
