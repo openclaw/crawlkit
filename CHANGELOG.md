@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
+
 - Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
 
 - Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
