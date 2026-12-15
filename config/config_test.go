@@ -510,3 +510,22 @@ func TestLegacyFallbackPreservesInaccessiblePreferredPath(t *testing.T) {
 		t.Fatalf("resolved %q, %v", path, err)
 	}
 }
+
+func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows can obtain the home directory from the user profile")
+	}
+	t.Setenv("HOME", "")
+	app := App{Name: "app-name"}
+	envPath := filepath.Join(t.TempDir(), "env.toml")
+	flagPath := filepath.Join(t.TempDir(), "flag.toml")
+	t.Setenv("APP_NAME_CONFIG", envPath)
+	for _, tc := range []struct{ flag, want string }{{"", envPath}, {flagPath, flagPath}} {
+		if got, err := app.ResolveConfigPath(tc.flag); err != nil || got != tc.want {
+			t.Fatalf("resolved %q, %v; want %q", got, err, tc.want)
+		}
+	}
+	if _, err := (App{}).ResolveConfigPath(flagPath); err == nil {
+		t.Fatal("empty app name accepted")
+	}
+}
