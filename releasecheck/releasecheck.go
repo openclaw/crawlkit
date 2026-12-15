@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -305,6 +306,13 @@ func openCache(opts Options, create bool) (*os.Root, string, error) {
 	leaf := cacheFilename(opts)
 	if leaf == "" || strings.TrimSpace(opts.CacheDir) == "" {
 		return nil, "", errors.New("release cache disabled")
+	}
+	if runtime.GOOS == "windows" {
+		for _, part := range strings.FieldsFunc(opts.CacheDir, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if part != "." && part != ".." && (strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ")) {
+				return nil, "", errors.New("ambiguous Windows release cache directory")
+			}
+		}
 	}
 	if create {
 		if err := os.MkdirAll(opts.CacheDir, 0755); err != nil {
