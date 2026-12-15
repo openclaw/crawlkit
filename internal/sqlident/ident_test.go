@@ -24,6 +24,9 @@ func TestQuotedKeyResolvesTheSameSQLiteColumn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Quote(%q): %v", name, err)
 		}
+		if original != `"`+name+`"` {
+			t.Fatalf("Quote(%q) changed the identifier spelling: %q", name, original)
+		}
 		key := Key(name)
 		var canonical string
 		if err := db.QueryRow("SELECT lower(?)", name).Scan(&canonical); err != nil || key != canonical {
