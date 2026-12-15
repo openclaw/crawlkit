@@ -404,6 +404,17 @@ func TestMenuIgnoresMouseOnFooter(t *testing.T) {
 	}
 }
 
+func TestMultilineHeaderAndStatusFitOneRow(t *testing.T) {
+	m := newModel(Options{Title: "first\r\nsecond", Items: []Item{{Title: "fixture"}}})
+	m.status = "failed\ntry again"
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	lines := strings.Split(stripANSI(updated.(model).View()), "\n")
+	if len(lines) != 8 || !strings.Contains(lines[0], "first second") ||
+		!strings.Contains(lines[6], "failed try again") || !strings.Contains(lines[7], "Tab") {
+		t.Fatalf("unexpected multiline frame: %q", lines)
+	}
+}
+
 func TestCompactWidthKeepsUsefulColumns(t *testing.T) {
 	group := itemGroup{Kind: "channel", Count: 18, Latest: "2026-05-02T12:00:00Z", Title: "github-secure-session-4"}
 	for _, width := range []int{38, 46, 56, 100} {
