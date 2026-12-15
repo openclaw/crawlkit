@@ -70,10 +70,6 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)
 	}
-	directory, err := captureDirectory(opts.CacheDir)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("resolve cache directory: %w", err)
-	}
 	createdAt := now().UTC()
 	name := opts.Name
 	if name == "" {
@@ -82,13 +78,14 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return Snapshot{}, fmt.Errorf("snapshot name must be a file name: %q", name)
 	}
-	target := pathjoin.Under(directory, createdAt.Format("20060102T150405Z")+"-"+name)
+	leaf := createdAt.Format("20060102T150405Z") + "-" + name
+	target := pathjoin.Under(opts.CacheDir, leaf)
 	src, err := os.Open(opts.SourcePath)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("open source: %w", err)
 	}
 	defer src.Close()
-	tmp, err := os.CreateTemp(directory, "."+filepath.Base(target)+".tmp-")
+	tmp, err := os.CreateTemp(opts.CacheDir, "."+leaf+".tmp-")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create snapshot: %w", err)
 	}
@@ -112,6 +109,17 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	// Link publishes the complete file only if this name is still available.
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
+	}
+	// Keep the usual resolved spelling when it can reopen the published file.
+	// A short directory alias may be the only usable pathname for a deep file.
+	if pathjoin.HasPOSIXParent(opts.CacheDir) {
+		if dir, err := captureDirectory(opts.CacheDir); err == nil {
+			candidate := pathjoin.Under(dir, leaf)
+			original, err := os.Stat(target)
+			if alternate, altErr := os.Stat(candidate); err == nil && altErr == nil && os.SameFile(original, alternate) {
+				target = candidate
+			}
+		}
 	}
 	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
 }
