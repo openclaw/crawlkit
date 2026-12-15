@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve transport and cancellation errors encountered while verifying the end of a preservation chunk.
+
 - Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.
 
 - Keep concurrent schema version updates from overwriting a newer version with an older one.

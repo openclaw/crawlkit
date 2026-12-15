@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -479,10 +480,13 @@ func (c *Client) DownloadPreservationFile(ctx context.Context, app, archive, dig
 		part := sha256.New()
 		n, err := copyWithContext(ctx, io.MultiWriter(dst, whole, part), io.LimitReader(resp.Body, chunk.Size))
 		if err == nil {
-			var extra [1]byte
-			count, tailErr := resp.Body.Read(extra[:])
-			if count != 0 || tailErr != io.EOF {
-				err = errors.New("preservation chunk has trailing bytes or incomplete stream")
+			_, tailErr := bufio.NewReaderSize(resp.Body, 1).ReadByte()
+			switch tailErr {
+			case nil:
+				err = errors.New("preservation chunk has trailing bytes")
+			case io.EOF:
+			default:
+				err = fmt.Errorf("read preservation chunk tail: %w", tailErr)
 			}
 		}
 		_ = resp.Body.Close()
