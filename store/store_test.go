@@ -711,3 +711,43 @@ func TestSchemaVersionUsesMainDatabase(t *testing.T) {
 		t.Fatalf("upgraded versions = main %d, temp %d, error %v", persistent, temporary, err)
 	}
 }
+
+func TestRelativePathsSelectOneDatabaseAcrossConnections(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+	t.Chdir(root)
+	// Characters escaped in a SQLite URI must still name the same leaf on disk.
+	name := "archives # percent %"
+	path := filepath.Join(name, "store.db")
+	ctx := context.Background()
+	st, err := Open(ctx, Options{Path: path, MaxOpenConns: 2, Schema: "create table retained(v); insert into retained values(7)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if st.Path() != path {
+		t.Fatalf("Path = %q, want %q", st.Path(), path)
+	}
+	pinned, err := st.DB().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	ro, err := OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	// Force both pools to open a new connection after the working directory changes.
+	ro.DB().SetMaxIdleConns(0)
+	t.Chdir(other)
+	for _, db := range []*sql.DB{st.DB(), ro.DB()} {
+		var got int
+		if err := db.QueryRowContext(ctx, "select v from retained").Scan(&got); err != nil || got != 7 {
+			t.Fatalf("read after changing directory = %d, %v", got, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(other, name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected second directory: %v", err)
+	}
+}

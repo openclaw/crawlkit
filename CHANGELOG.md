@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open relative database paths against the working directory selected at open, including later pooled and read-only connections.
 - Publish complete release-cache records by rename under the selected cache directory. Preserve literal POSIX directory spelling, skip ambiguous trailing spaces or dots in Windows directory components, and leave existing readers on their previous record.
 
 - Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
