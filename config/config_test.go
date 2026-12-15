@@ -525,6 +525,12 @@ func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {
 			t.Fatalf("resolved %q, %v; want %q", got, err, tc.want)
 		}
 	}
+	t.Setenv("APP_NAME_CONFIG", "~/env.toml")
+	for _, flag := range []string{"", "~", "~/flag.toml"} {
+		if path, err := app.ResolveConfigPath(flag); err == nil || path != "" {
+			t.Fatalf("unresolved home override returned %q, %v", path, err)
+		}
+	}
 	if _, err := (App{}).ResolveConfigPath(flagPath); err == nil {
 		t.Fatal("empty app name accepted")
 	}

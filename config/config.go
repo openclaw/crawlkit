@@ -124,10 +124,10 @@ func (a App) ResolveConfigPath(flagPath string) (string, error) {
 		return "", err
 	}
 	if strings.TrimSpace(flagPath) != "" {
-		return ExpandHome(flagPath), nil
+		return expandHome(flagPath)
 	}
 	if envPath := strings.TrimSpace(os.Getenv(app.ConfigEnv)); envPath != "" {
-		return ExpandHome(envPath), nil
+		return expandHome(envPath)
 	}
 	app, err = app.withDefaultBaseDir()
 	if err != nil {
@@ -337,24 +337,25 @@ func TokenDiagnosticForEnv(env string) TokenDiagnostic {
 }
 
 func ExpandHome(path string) string {
+	expanded, err := expandHome(path)
+	if err != nil {
+		return strings.TrimSpace(path)
+	}
+	return expanded
+}
+
+func expandHome(path string) (string, error) {
 	path = strings.TrimSpace(path)
-	if path == "" || path == "~" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return path
-		}
-		if path == "~" {
-			return home
-		}
-		return path
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path, nil
 	}
-	if strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return path
-		}
-		// Let the filesystem resolve symlinks before any subsequent "..".
-		return home + string(filepath.Separator) + filepath.FromSlash(path[2:])
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
 	}
-	return path
+	if path == "~" {
+		return home, nil
+	}
+	// Let the filesystem resolve symlinks before any subsequent "..".
+	return home + string(filepath.Separator) + filepath.FromSlash(path[2:]), nil
 }

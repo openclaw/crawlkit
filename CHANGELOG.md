@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Resolve explicit configuration flags and environment overrides even when the process has no home directory.
+- Resolve explicit configuration flags and environment overrides without a home directory when the supplied path does not require home expansion.
 
 - Keep the preferred archive or configuration path when it is inaccessible or is a dangling symlink. Legacy fallback applies only to missing entries.
 
