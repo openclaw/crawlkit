@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 const (
@@ -102,9 +103,11 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 			return Manifest{}, fmt.Errorf("backup shard uses reserved file index namespace: %s", shard.Path)
 		}
 	}
-	if err := os.MkdirAll(cfg.Repo, 0o700); err != nil {
+	repo, err := makeArchiveDir(cfg.Repo, 0o700)
+	if err != nil {
 		return Manifest{}, err
 	}
+	cfg.Repo = repo
 	lock, err := filelock.Acquire(filepath.Join(cfg.Repo, ".crawlkit-backup.lock"))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("lock backup writer: %w", err)
@@ -306,10 +309,12 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	if err := ctx.Err(); err != nil {
 		return ShardEntry{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	parent, leaf := filepath.Split(target)
+	dir, err := makeArchiveDir(parent, 0o700)
+	if err != nil {
 		return ShardEntry{}, err
 	}
-	if err := writeNewShard(ctx, target, encrypted); err != nil {
+	if err := writeNewShard(ctx, filepath.Join(dir, leaf), encrypted); err != nil {
 		return ShardEntry{}, err
 	}
 	return ShardEntry{Table: table, Path: targetRel, Rows: rows, SHA256: hash, Bytes: int64(len(encrypted))}, nil
@@ -391,7 +396,7 @@ func ResolveShardPath(repo, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	full := filepath.Join(repo, filepath.FromSlash(clean))
+	full := pathjoin.Under(repo, filepath.FromSlash(clean))
 	root := filepath.Clean(filepath.Join(repo, "data"))
 	parent := filepath.Clean(filepath.Dir(full))
 	if parent != root && !strings.HasPrefix(parent, root+string(filepath.Separator)) {
@@ -455,7 +460,7 @@ func DecodeJSONL[T any](plaintext []byte, out *[]T) error {
 }
 
 func ReadManifest(repo string) (Manifest, error) {
-	data, err := os.ReadFile(filepath.Join(repo, "manifest.json")) // #nosec G304 -- repo is configured by caller.
+	data, err := os.ReadFile(pathjoin.Under(repo, "manifest.json")) // #nosec G304 -- repo is configured by caller.
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -477,7 +482,8 @@ func WriteManifest(repo string, manifest Manifest) error {
 	if manifest.CryptoProfile != CryptoProfileClassic || manifest.Format == HybridFormatVersion {
 		return fmt.Errorf("hybrid manifest publication requires WriteSnapshot")
 	}
-	if err := os.MkdirAll(repo, 0o755); err != nil {
+	repo, err := makeArchiveDir(repo, 0o755)
+	if err != nil {
 		return err
 	}
 	lock, err := filelock.Acquire(filepath.Join(repo, ".crawlkit-backup.lock"))
@@ -494,6 +500,13 @@ func WriteManifest(repo string, manifest Manifest) error {
 		return err
 	}
 	return writeManifest(context.Background(), repo, manifest)
+}
+
+func makeArchiveDir(dir string, mode os.FileMode) (string, error) {
+	if err := os.MkdirAll(dir, mode); err != nil {
+		return "", err
+	}
+	return pathjoin.ResolveDir(dir)
 }
 
 func writeManifest(ctx context.Context, repo string, manifest Manifest) error {
@@ -693,6 +706,13 @@ func removeStaleShards(ctx context.Context, repo string, shards []ShardEntry) er
 
 func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntry, files []FileEntry, manageFiles bool) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	repo, err := pathjoin.ResolveDir(repo)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	keep := map[string]struct{}{}

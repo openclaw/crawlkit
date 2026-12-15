@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the selected POSIX archive directory consistently for backup manifests, writer locks, encrypted objects and stale-shard cleanup.
+
 - Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
 
 - Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
