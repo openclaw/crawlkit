@@ -101,3 +101,27 @@ func TestSnapshotSQLitePreservesAnExistingSidecarBeyondPathLimit(t *testing.T) {
 	}
 	assertEmptyDir(t, dest)
 }
+
+func TestStableCopyThroughShortAliasOfDeepDirectory(t *testing.T) {
+	base, _, short := deepCaptureDirectory(t)
+	src := filepath.Join(base, "source")
+	writeFile(t, src, "before")
+	dir := short + "/child/../dest"
+	path, cleanup, err := CopyStable(t.Context(), src, StableOptions{TempDir: dir,
+		afterCopy: func(attempt int) {
+			if attempt == 1 {
+				writeFile(t, src, "after retry")
+			}
+		},
+	})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "after retry" {
+		t.Fatalf("copy = %q, %v", got, err)
+	}
+	cleanup()
+	assertEmptyDir(t, dir)
+}

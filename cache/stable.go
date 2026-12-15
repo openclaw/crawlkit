@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 // DefaultStableAttempts is the attempt count CopyStable uses when
@@ -161,6 +163,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			}
 			continue
 		}
+		reportDir, copies := stableReportPaths(tmp, copies)
 		if opts.Verify != nil {
 			if err := opts.Verify(ctx, copies); err != nil {
 				return "", nil, remove, err
@@ -171,8 +174,36 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		}
 		succeeded = true
 		stop := context.AfterFunc(ctx, remove)
-		return tmp, copies, func() { stop(); remove() }, nil
+		return reportDir, copies, func() { stop(); remove() }, nil
 	}
+}
+
+// Prefer a resolved prefix for callers that derive parent directories. Keep the
+// literal path when expansion would make the directory or any copy unusable.
+func stableReportPaths(dir string, copies []string) (string, []string) {
+	if !pathjoin.HasPOSIXParent(dir) {
+		return dir, copies
+	}
+	resolved, err := pathjoin.ResolveDir(dir)
+	if err != nil {
+		return dir, copies
+	}
+	selected, err := os.Stat(dir)
+	if err != nil {
+		return dir, copies
+	}
+	candidate, err := os.Stat(resolved)
+	if err != nil || !os.SameFile(selected, candidate) {
+		return dir, copies
+	}
+	result := make([]string, len(copies))
+	for i, path := range copies {
+		result[i] = pathjoin.Under(resolved, filepath.Base(path))
+		if _, err := os.Lstat(result[i]); err != nil {
+			return dir, copies
+		}
+	}
+	return resolved, result
 }
 
 type stableSource struct {
@@ -316,7 +347,7 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 	if opened.Size() != f.before.Size() {
 		return false, fmt.Sprintf("%s size %d before, %d at open", filepath.Base(f.path), f.before.Size(), opened.Size()), nil
 	}
-	f.copy = filepath.Join(dir, filepath.Base(f.path))
+	f.copy = pathjoin.Under(dir, filepath.Base(f.path))
 	out, err := os.OpenFile(f.copy, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return false, "", fmt.Errorf("create stable copy: %w", err)
@@ -352,7 +383,7 @@ func clearDir(dir string) error {
 		return fmt.Errorf("read stable copy dir: %w", err)
 	}
 	for _, e := range ents {
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+		if err := os.RemoveAll(pathjoin.Under(dir, e.Name())); err != nil {
 			return fmt.Errorf("clear stable copy dir: %w", err)
 		}
 	}
