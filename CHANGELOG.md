@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject extra documents and malformed trailing data in embedding responses.
+
 - Report an embedding conversion error when a finite response coordinate overflows the binary32 vector representation.
 
 - Reject null embedding coordinates from compatible and Ollama responses before they can become zero-valued vector entries.

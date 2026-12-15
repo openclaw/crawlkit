@@ -47,8 +47,15 @@ func postJSON(ctx context.Context, client *http.Client, endpoint, apiKey, userAg
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return &HTTPError{StatusCode: resp.StatusCode, Body: string(msg), Header: resp.Header.Clone()}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
+	decoder := json.NewDecoder(resp.Body)
+	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("decode embedding response: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return errors.New("embedding response contains another JSON value")
+		}
+		return fmt.Errorf("decode embedding response trailer: %w", err)
 	}
 	return nil
 }
