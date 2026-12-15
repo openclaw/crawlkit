@@ -851,3 +851,28 @@ func TestDatabasePathRequiresFilename(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveDriveRelativeDatabasePaths(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive-relative paths")
+	}
+	root := t.TempDir()
+	nested := filepath.Join(root, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nested)
+	drive := filepath.VolumeName(nested)
+	if len(drive) != 2 || drive[1] != ':' {
+		t.Skip("requires a drive-letter temporary directory")
+	}
+	for _, tc := range []struct{ path, want string }{
+		{drive + `.\db`, filepath.Join(nested, "db")},
+		{drive + `..\db`, filepath.Join(root, "db")},
+	} {
+		got, err := resolveDBPath(tc.path)
+		if err != nil || got != tc.want {
+			t.Fatalf("resolveDBPath(%q) = %q, %v; want %q", tc.path, got, err, tc.want)
+		}
+	}
+}
