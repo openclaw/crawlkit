@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.
+
 - Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.
 
 - Sync the checked-out archive branch when a local tag has the same name.
