@@ -170,3 +170,57 @@ func TestPruneDistinguishesHardLinkedSymlinkSpellings(t *testing.T) {
 		}
 	}
 }
+
+func TestPruneWithLogicalWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "physical")
+	for _, dir := range []string{"data", "physical/child", "physical/data"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink("physical/child", alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	t.Setenv("PWD", alias+"/..")
+	if err := os.Symlink("..", "data/files"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("data/unclaimed.age", []byte("attachment"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(".", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile("data/unclaimed.age"); err != nil || string(got) != "attachment" {
+		t.Fatalf("reserved file: %q, %v", got, err)
+	}
+}
+
+func TestPruneShortPathFromDeepWorkingDirectory(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for room := unix.PathMax - 3 - len(dir); room > 1; room = unix.PathMax - 3 - len(dir) {
+		dir = filepath.Join(dir, strings.Repeat("d", min(180, room-1)))
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if err := os.MkdirAll("repo/data/files", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("repo/data/stale.age", []byte("obsolete"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards("repo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("repo/data/stale.age"); !os.IsNotExist(err) {
+		t.Fatalf("obsolete file: %v", err)
+	}
+}

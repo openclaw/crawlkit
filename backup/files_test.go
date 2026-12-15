@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -1064,7 +1065,13 @@ func TestPrunePreservesDataBelowAttachmentRoot(t *testing.T) {
 	if err := os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("..", filepath.Join(data, "files")); err != nil {
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "files", "..")
+		cmd.Dir = data
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("create attachment directory junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink("..", filepath.Join(data, "files")); err != nil {
 		t.Fatal(err)
 	}
 	name := filepath.Join(data, "unclaimed.age")
