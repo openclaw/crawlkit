@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
+
 - Honor cancellation during sidecar selection before replacing or pruning the selected file.
 
 - Sync sidecars whose filenames occupy the filesystem’s full component length.

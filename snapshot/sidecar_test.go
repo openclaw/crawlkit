@@ -311,3 +311,38 @@ func TestSyncSidecarTreeCancellationInCallbacks(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncSidecarTreeRejectsOverlappingDirectorySpellings(t *testing.T) {
+	base := t.TempDir()
+	parent := filepath.Join(base, "shared")
+	child := filepath.Join(parent, "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "SHARED")
+	dir, err := os.Stat(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alternate, err := os.Stat(alias)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("volume distinguishes directory case")
+	}
+	if err != nil || !os.SameFile(dir, alternate) {
+		t.Fatalf("alternate directory spelling: %v", err)
+	}
+	for _, tc := range []struct{ name, source, root, target string }{
+		{"same", parent, base, "SHARED"},
+		{"target within source", parent, alias, "child"},
+		{"source within target", child, base, "SHARED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := SyncSidecarTree(t.Context(), SidecarTreeOptions{
+				SourceDir: tc.source, RootDir: tc.root, TargetDir: tc.target,
+			})
+			if err == nil || !strings.Contains(err.Error(), "overlap") {
+				t.Fatalf("sync returned %v, want overlapping directories", err)
+			}
+		})
+	}
+}

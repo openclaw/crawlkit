@@ -63,7 +63,11 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve sidecar target: %w", err)
 	}
-	if pathsOverlap(sourceRoot, targetRoot) {
+	overlap, err := pathsOverlap(sourceRoot, targetRoot)
+	if err != nil {
+		return nil, fmt.Errorf("compare sidecar directories: %w", err)
+	}
+	if overlap {
 		return nil, fmt.Errorf("sidecar source and target trees overlap: %s and %s", sourceRoot, targetRoot)
 	}
 	target, err := os.OpenRoot(targetRoot)
@@ -303,14 +307,32 @@ func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct
 	})
 }
 
-func pathsOverlap(left, right string) bool {
-	return pathContains(left, right) || pathContains(right, left)
+func pathsOverlap(left, right string) (bool, error) {
+	if found, err := pathContains(left, right); found || err != nil {
+		return found, err
+	}
+	return pathContains(right, left)
 }
 
-func pathContains(parent, child string) bool {
-	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
+// The inputs are resolved absolute directories. A volume can give an ancestor
+// several equivalent spellings even after its symlinks have been resolved.
+func pathContains(parent, child string) (bool, error) {
+	wanted, err := os.Stat(parent)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+	for {
+		dir, err := os.Stat(child)
+		if err != nil {
+			return false, err
+		}
+		if os.SameFile(wanted, dir) {
+			return true, nil
+		}
+		next := filepath.Dir(child)
+		if next == child {
+			return false, nil
+		}
+		child = next
+	}
 }
