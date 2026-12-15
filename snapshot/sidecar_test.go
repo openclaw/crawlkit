@@ -357,18 +357,20 @@ func TestSidecarOverlapStopsAtCommonAncestor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// On a network share the caller may be able to query both application
-	// directories and their common parent, but not the share root.
-	stat := func(path string) (os.FileInfo, error) {
-		if path == volume {
-			return nil, os.ErrPermission
+	// A share can permit access to child directories while denying a stat
+	// of the share root. Exercise a denied parent at and above the fork.
+	for _, denied := range []string{volume, common} {
+		stat := func(path string) (os.FileInfo, error) {
+			if path == denied {
+				return nil, os.ErrPermission
+			}
+			return os.Stat(path)
 		}
-		return os.Stat(path)
-	}
-	for _, pair := range [][2]string{{left, right}, {right, left}} {
-		got, err := pathsOverlap(pair[0], pair[1], stat)
-		if err != nil || got {
-			t.Fatalf("disjoint trees: overlap = %v, error = %v", got, err)
+		for _, pair := range [][2]string{{left, right}, {right, left}} {
+			got, err := pathsOverlap(pair[0], pair[1], stat)
+			if err != nil || got {
+				t.Fatalf("disjoint trees with denied ancestor %q: overlap = %v, error = %v", denied, got, err)
+			}
 		}
 	}
 }

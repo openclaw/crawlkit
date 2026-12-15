@@ -331,6 +331,11 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 		if os.SameFile(a.info, b.info) {
 			return false, nil
 		}
+		// Distinct directories with the same resolved parent are siblings.
+		// The caller may traverse that parent without being able to stat it.
+		if len(a.names) > 1 && len(b.names) > 1 && a.names[1] == b.names[1] {
+			return false, nil
+		}
 		next := &a
 		if len(b.names) > len(a.names) {
 			next = &b
