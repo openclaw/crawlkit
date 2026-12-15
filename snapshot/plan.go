@@ -33,11 +33,11 @@ func PlanIncrementalImport(previous, current Manifest) ImportPlan {
 	return planIncrementalImport(previous, current, false)
 }
 
-// PlanMergeImport selects new and changed files for upsert, preserving local
-// rows when the plan's impact is ImportImpactMerge. Removed shards, changed
-// columns or missing fingerprints can require replacing a table. A version
-// change or removed table requires a full import. Check Impact before applying
-// a plan to a destination that must retain local rows.
+// PlanMergeImport selects new and changed files for upsert. ImportImpactMerge
+// skips table-wide deletion. The default SQLite row writer uses INSERT OR
+// REPLACE, so a conflict on any unique constraint can displace a local row.
+// Removed shards, changed columns or missing fingerprints can require replacing
+// a table. A version change or removed table requires a full import.
 func PlanMergeImport(previous, current Manifest) ImportPlan {
 	return planIncrementalImport(previous, current, true)
 }
