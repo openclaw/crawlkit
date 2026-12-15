@@ -48,13 +48,13 @@ func planIncrementalImport(previous, current Manifest, merge bool) ImportPlan {
 	for _, table := range previous.Tables {
 		previousTables[table.Name] = table
 	}
-	currentTables := make(map[string]TableManifest, len(current.Tables))
+	currentTables := make(map[string]struct{}, len(current.Tables))
 	for _, table := range current.Tables {
-		currentTables[table.Name] = table
+		currentTables[table.Name] = struct{}{}
 	}
-	for name := range previousTables {
-		if _, ok := currentTables[name]; !ok {
-			return ImportPlan{Full: true, Reason: "table removed: " + name}
+	for _, table := range previous.Tables {
+		if _, ok := currentTables[table.Name]; !ok {
+			return ImportPlan{Full: true, Reason: "table removed: " + table.Name}
 		}
 	}
 	plan := ImportPlan{}

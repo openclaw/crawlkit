@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
+
 - Support long file and SQLite capture names, including main-only SQLite captures at the filesystem’s filename limit.
 
 - Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. With an unreadable destination directory, use the stored name on macOS and report any unavailable spelling during recovery.
