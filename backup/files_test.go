@@ -527,6 +527,12 @@ func TestRestoreReportsFilesPublishedBeforeFailure(t *testing.T) {
 }
 
 func TestRestoreKeepsDistinctLogicalNames(t *testing.T) {
+	for _, names := range [][]string{{"A", "a"}, {"ά", "α\u0301"}} {
+		t.Run(names[0], func(t *testing.T) { testDistinctRestoreNames(t, names) })
+	}
+}
+
+func testDistinctRestoreNames(t *testing.T, names []string) {
 	ctx := t.Context()
 	cfg := publicationConfig(t)
 	opts := mirror.Options{RepoPath: cfg.Repo}
@@ -534,7 +540,7 @@ func TestRestoreKeepsDistinctLogicalNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	var files []File
-	for _, name := range []string{"A", "a"} {
+	for _, name := range names {
 		source := filepath.Join(t.TempDir(), "source")
 		if err := os.WriteFile(source, []byte(name), 0o600); err != nil {
 			t.Fatal(err)
@@ -551,10 +557,11 @@ func TestRestoreKeepsDistinctLogicalNames(t *testing.T) {
 	for _, mode := range []string{"local", "historical"} {
 		t.Run(mode, func(t *testing.T) {
 			target := t.TempDir()
-			if err := os.WriteFile(filepath.Join(target, "Probe"), nil, 0o600); err != nil {
+			probe := t.TempDir()
+			if err := os.WriteFile(filepath.Join(probe, names[0]), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := os.Stat(filepath.Join(target, "probe"))
+			_, err := os.Stat(filepath.Join(probe, names[1]))
 			folds := err == nil
 			if err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
