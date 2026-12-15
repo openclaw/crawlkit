@@ -244,3 +244,31 @@ func TestSyncSidecarTreeUsesSelectedDirectories(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncSidecarTreeReplacesLongFileName(t *testing.T) {
+	source, root := t.TempDir(), t.TempDir()
+	dir := filepath.Join(root, "assets")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("s", 255)
+	if err := os.WriteFile(filepath.Join(source, name), []byte("new"), 0o600); err != nil {
+		t.Skipf("volume does not support this source name: %v", err)
+	}
+	dest := filepath.Join(dir, name)
+	if err := os.WriteFile(dest, []byte("old"), 0o600); err != nil {
+		t.Skipf("volume does not support this destination name: %v", err)
+	}
+	sidecars, err := SyncSidecarTree(t.Context(), SidecarTreeOptions{
+		SourceDir: source, RootDir: root, TargetDir: "assets",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sidecars) != 1 || sidecars[0].Path != "assets/"+name || sidecars[0].Size != 3 {
+		t.Fatalf("unexpected sidecars: %+v", sidecars)
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) != "new" {
+		t.Fatalf("replacement = %q, %v", got, err)
+	}
+}

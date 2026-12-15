@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sync sidecars whose filenames occupy the filesystem’s full component length.
+
 - Keep newly generated backup identities readable by their owner under restrictive umasks.
 
 - Preserve owner access to snapshot manifests, table shards, and managed sidecars published under restrictive umasks.
