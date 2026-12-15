@@ -161,32 +161,81 @@ func (s *Store) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return nil
 }
 
+const createSchemaVersions = `create table if not exists main.schema_migrations(version integer not null)`
+
 func (s *Store) EnsureSchemaVersion(ctx context.Context, version int) error {
 	if version <= 0 {
 		return nil
 	}
 	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `create table if not exists main.schema_migrations(version integer not null)`); err != nil {
+		if _, err := tx.ExecContext(ctx, createSchemaVersions); err != nil {
 			return fmt.Errorf("ensure schema_migrations: %w", err)
 		}
-		var current int
-		if err := tx.QueryRowContext(ctx, schemaVersionQuery).Scan(&current); err != nil {
-			return err
-		}
-		if current > version {
-			return fmt.Errorf("database schema version %d is newer than supported version %d", current, version)
-		}
-		if current == version {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `delete from main.schema_migrations`); err != nil {
-			return fmt.Errorf("clear schema version: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `insert into main.schema_migrations(version) values(?)`, version); err != nil {
-			return fmt.Errorf("write schema version: %w", err)
-		}
-		return nil
+		return advanceSchemaVersion(ctx, tx, version, nil)
 	})
+}
+
+// Migrate applies a transaction-compatible change once when the stored version
+// is below target. The callback receives the current version and must use tx
+// for its database changes, leaving transaction control to Migrate. All callback
+// changes and the new marker commit together. A newer stored version is an error.
+//
+// The empty version table may be initialized before the first migration. Open
+// the database without Options.Schema or Options.SchemaVersion when managing its
+// schema exclusively with Migrate.
+func (s *Store) Migrate(ctx context.Context, target int, apply func(tx *sql.Tx, current int) error) error {
+	if target <= 0 || apply == nil {
+		return errors.New("schema migration requires a positive target and a callback")
+	}
+	exists, err := s.hasSchemaVersionTable(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := s.db.ExecContext(ctx, createSchemaVersions); err != nil {
+			return fmt.Errorf("initialize schema migrations: %w", err)
+		}
+	}
+	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		// Make the first statement a write so competing migrators read the
+		// version after obtaining their turn, including on WAL databases.
+		if _, err := tx.ExecContext(ctx, `delete from main.schema_migrations where 0`); err != nil {
+			return fmt.Errorf("reserve schema migration: %w", err)
+		}
+		return advanceSchemaVersion(ctx, tx, target, apply)
+	})
+}
+
+func advanceSchemaVersion(ctx context.Context, tx *sql.Tx, version int, apply func(*sql.Tx, int) error) error {
+	var current int
+	if err := tx.QueryRowContext(ctx, schemaVersionQuery).Scan(&current); err != nil {
+		return err
+	}
+	if current > version {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", current, version)
+	}
+	if current == version {
+		return nil
+	}
+	if apply != nil {
+		if err := apply(tx, current); err != nil {
+			return fmt.Errorf("apply schema migration to version %d: %w", version, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `delete from main.schema_migrations`); err != nil {
+		return fmt.Errorf("clear schema version: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `insert into main.schema_migrations(version) values(?)`, version); err != nil {
+		return fmt.Errorf("write schema version: %w", err)
+	}
+	var rows, stored int
+	if err := tx.QueryRowContext(ctx, `select count(*), coalesce(max(version), 0) from main.schema_migrations`).Scan(&rows, &stored); err != nil {
+		return fmt.Errorf("verify schema version: %w", err)
+	}
+	if rows != 1 || stored != version {
+		return fmt.Errorf("schema migration did not record version %d", version)
+	}
+	return nil
 }
 
 const schemaVersionQuery = `select coalesce(max(version), 0) from main.schema_migrations`
