@@ -647,4 +647,17 @@ func TestPrelaunchFailureReportsDiagnosticWithoutLog(t *testing.T) {
 			t.Fatalf("legacy %t: logs %q, error %v", legacy, out.String(), err)
 		}
 	}
+	// Older commands could record a path before opening their log failed.
+	records[0].Command = []string{"unused"}
+	records[0].Error = "opening the original log failed"
+	data, err := json.Marshal(records[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.History, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.runLogs([]string{"sync"}); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), records[0].Error) {
+		t.Fatalf("expected the missing log and its stored diagnostic, got %v", err)
+	}
 }
