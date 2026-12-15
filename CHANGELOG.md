@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.
+
 - Stop snapshot export before the next filter or row encoder when a filter cancels its context.
 
 - Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
