@@ -13,9 +13,9 @@ import (
 )
 
 type sqliteBundleJSONVisit struct {
-	kind reflect.Kind
-	typ  reflect.Type
-	ptr  uintptr
+	typ reflect.Type
+	ptr uintptr
+	len int
 }
 
 type sqliteBundleJSONSizeCounter struct {
@@ -308,12 +308,17 @@ func (c *sqliteBundleJSONSizeCounter) addStruct(value reflect.Value, depth int) 
 	return c.add(1)
 }
 
-func (c *sqliteBundleJSONSizeCounter) enter(value reflect.Value) error {
-	visit := sqliteBundleJSONVisit{
-		kind: value.Kind(),
-		typ:  value.Type(),
-		ptr:  value.Pointer(),
+func sqliteBundleVisit(value reflect.Value) sqliteBundleJSONVisit {
+	visit := sqliteBundleJSONVisit{typ: value.Type(), ptr: value.Pointer()}
+	if value.Kind() == reflect.Slice {
+		// Nested prefixes can share the first element while encoding different arrays.
+		visit.len = value.Len()
 	}
+	return visit
+}
+
+func (c *sqliteBundleJSONSizeCounter) enter(value reflect.Value) error {
+	visit := sqliteBundleVisit(value)
 	if _, exists := c.seen[visit]; exists {
 		return &json.UnsupportedValueError{
 			Value: value,
@@ -325,11 +330,7 @@ func (c *sqliteBundleJSONSizeCounter) enter(value reflect.Value) error {
 }
 
 func (c *sqliteBundleJSONSizeCounter) leave(value reflect.Value) {
-	delete(c.seen, sqliteBundleJSONVisit{
-		kind: value.Kind(),
-		typ:  value.Type(),
-		ptr:  value.Pointer(),
-	})
+	delete(c.seen, sqliteBundleVisit(value))
 }
 
 func isEmptyJSONValue(value reflect.Value) bool {

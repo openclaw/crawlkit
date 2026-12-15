@@ -3061,6 +3061,27 @@ func TestSQLiteBundleManifestSizeLimitsMatchAddressingMode(t *testing.T) {
 	}
 }
 
+func TestSQLiteBundleManifestAllowsNestedSlicePrefixes(t *testing.T) {
+	app, archive := "example", "archive"
+	manifest := testSQLiteBundleManifest(app, archive, "", 1)
+	values := []any{"first", nil, nil}
+	values[1] = values[:1]
+	values[2] = values[:2]
+	manifest.Privacy["list"] = values
+	_, body, err := prepareSQLiteBundleManifest(app, archive, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted SQLiteBundleManifest
+	if err := json.Unmarshal(body, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(persisted.Privacy["list"])
+	if err != nil || string(got) != `["first",["first"],["first",["first"]]]` {
+		t.Fatalf("persisted list = %s, err = %v", got, err)
+	}
+}
+
 func TestSQLiteBundleManifestUsesPersistedRepresentation(t *testing.T) {
 	app := "gitcrawl"
 	archive := "gitcrawl/openclaw__openclaw"

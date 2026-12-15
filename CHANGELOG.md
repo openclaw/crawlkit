@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
+
 - Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
 
 - Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
