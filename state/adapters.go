@@ -16,7 +16,7 @@ create table if not exists sync_scoped_state (
   cursor text not null,
   updated_at text not null
 );
-create index if not exists idx_sync_scoped_state_updated_at on sync_scoped_state(updated_at desc);
+create index if not exists main.idx_sync_scoped_state_updated_at on sync_scoped_state(updated_at desc);
 `
 
 const CursorSchema = `
@@ -28,7 +28,7 @@ create table if not exists sync_cursor_state (
   synced_at text not null,
   primary key (source, entity_type, entity_id)
 );
-create index if not exists idx_sync_cursor_state_synced_at on sync_cursor_state(synced_at desc);
+create index if not exists main.idx_sync_cursor_state_synced_at on sync_cursor_state(synced_at desc);
 `
 
 type ScopedStore struct {
