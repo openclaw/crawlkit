@@ -65,25 +65,28 @@ func storedLeaf(entry backupEntry) (string, error) {
 			return leaf, nil
 		}
 	}
-	// On a folding filesystem an alias need not be present in the listing.
-	// Without a native stored name, only a unique inode match resolves it.
-	var found string
+	var matches []string
 	for _, name := range names {
 		info, err := name.Info()
 		if err != nil {
 			return "", err
 		}
 		if os.SameFile(info, entry.info) {
-			if found != "" {
-				return "", fmt.Errorf("ambiguous backup directory entry: %s", entry.path)
-			}
-			found = name.Name()
+			matches = append(matches, name.Name())
 		}
 	}
-	if found == "" {
+	switch len(matches) {
+	case 0:
 		return "", fmt.Errorf("backup directory entry disappeared: %s", entry.path)
+	case 1:
+		return matches[0], nil
+	default:
+		name, err := resolveLinkedSpelling(dir, leaf, matches)
+		if err == nil && name == "" {
+			err = fmt.Errorf("ambiguous backup directory entry: %s", entry.path)
+		}
+		return name, err
 	}
-	return found, nil
 }
 
 func sameBackupEntry(a, b backupEntry) (bool, error) {
