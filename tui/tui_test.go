@@ -381,6 +381,29 @@ func TestFooterMouseEventsLeaveArchivePanesAlone(t *testing.T) {
 	}
 }
 
+func TestMenuIgnoresMouseOnFooter(t *testing.T) {
+	m := newModel(Options{Items: []Item{{Title: "fixture"}}})
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	updated, _ = updated.(model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	m = updated.(model)
+	if !m.menuOpen || m.menuFloating {
+		t.Fatal("expected inline sort menu")
+	}
+	for _, y := range []int{18, 19} {
+		for _, msg := range []tea.MouseMsg{
+			{X: 3, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress},
+			{X: 3, Y: y, Button: tea.MouseButtonNone, Action: tea.MouseActionMotion},
+			{X: 3, Y: y, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress},
+		} {
+			updated, cmd := m.Update(msg)
+			got := updated.(model)
+			if cmd != nil || !got.menuOpen || got.menuIndex != m.menuIndex || got.sortMode != m.sortMode {
+				t.Fatalf("footer event %v changed the menu or selected a sort", msg)
+			}
+		}
+	}
+}
+
 func TestCompactWidthKeepsUsefulColumns(t *testing.T) {
 	group := itemGroup{Kind: "channel", Count: 18, Latest: "2026-05-02T12:00:00Z", Title: "github-secure-session-4"}
 	for _, width := range []int{38, 46, 56, 100} {

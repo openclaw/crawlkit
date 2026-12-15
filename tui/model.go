@@ -180,6 +180,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case contextDoneMsg:
 		return m, tea.Quit
 	case tea.MouseMsg:
+		// The status and controls occupy the last two visible lines.
+		if typed.Y >= max(1, m.height-2) {
+			return m, nil
+		}
 		if typed.Action == tea.MouseActionMotion && typed.Button == tea.MouseButtonNone {
 			if m.menuOpen {
 				return m, m.handleMenuMouse(typed)
@@ -188,10 +192,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.menuOpen {
 			return m, m.handleMenuMouse(typed)
-		}
-		// The status and controls occupy the last two visible lines.
-		if typed.Y >= max(1, m.height-2) {
-			return m, nil
 		}
 		switch {
 		case typed.Type == tea.MouseWheelUp || typed.Button == tea.MouseButtonWheelUp:
