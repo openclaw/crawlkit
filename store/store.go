@@ -191,16 +191,32 @@ func (s *Store) EnsureSchemaVersion(ctx context.Context, version int) error {
 
 const schemaVersionQuery = `select coalesce(max(version), 0) from main.schema_migrations`
 
+func (s *Store) hasSchemaVersionTable(ctx context.Context) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `select name from main.sqlite_schema where type = 'table'`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false, err
+		}
+		// SQLite folds identifier letters independently of application collations.
+		if sqlident.Key(name) == "schema_migrations" {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
-	var exists int
-	if err := s.db.QueryRowContext(ctx, `select count(*) from main.sqlite_schema where type = 'table' and name = 'schema_migrations' collate nocase`).Scan(&exists); err != nil {
+	exists, err := s.hasSchemaVersionTable(ctx)
+	if err != nil || !exists {
 		return 0, err
 	}
-	if exists == 0 {
-		return 0, nil
-	}
 	var version int
-	err := s.db.QueryRowContext(ctx, schemaVersionQuery).Scan(&version)
+	err = s.db.QueryRowContext(ctx, schemaVersionQuery).Scan(&version)
 	return version, err
 }
 

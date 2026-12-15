@@ -1017,3 +1017,41 @@ func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
 		t.Fatalf("vacated name after cleanup = %q, %v", got, err)
 	}
 }
+
+func TestSchemaVersionWithApplicationCollation(t *testing.T) {
+	// RegisterCollationUtf8 applies to all subsequently opened connections.
+	if os.Getenv("CRAWLKIT_STORE_COLLATION_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSchemaVersionWithApplicationCollation$")
+		cmd.Env = append(os.Environ(), "CRAWLKIT_STORE_COLLATION_FIXTURE=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return
+	}
+	if err := sqlite.RegisterCollationUtf8("NOCASE", strings.Compare); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "mixed.db")
+	st, err := Open(ctx, Options{Path: path, Schema: `
+		create table SCHEMA_MIGRATIONS(version integer);
+		insert into SCHEMA_MIGRATIONS values (7);
+		create table events(value);
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 7 {
+		t.Errorf("version = %d, %v", version, err)
+	}
+	older, err := Open(ctx, Options{Path: path, SchemaVersion: 6, Schema: "insert into events values('older')"})
+	if err == nil {
+		older.Close()
+		t.Fatal("opened newer database")
+	}
+	var count int
+	if err := st.DB().QueryRowContext(ctx, "select count(*) from events").Scan(&count); err != nil || count != 0 {
+		t.Errorf("older schema applied: count=%d, err=%v", count, err)
+	}
+}

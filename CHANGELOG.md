@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
+
 - Expire sync cursors past the maximum representable duration while keeping the exact age boundary fresh.
 
 - Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
