@@ -180,10 +180,9 @@ func gitNames(out string) []string {
 	return strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
 }
 
-// With --quiet, an unresolved name exits with status 1 and no diagnostic.
-// Operational errors and broken-reference warnings must reach the caller.
+// Git 2.43 added a distinct exit status for a missing exact ref.
 func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
-	out, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", "--quiet", ref)
+	out, err := output(ctx, opts.RepoPath, opts.Git, "show-ref", "--exists", ref)
 	if canceled := ctx.Err(); canceled != nil {
 		return false, canceled
 	}
@@ -191,10 +190,50 @@ func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
 		return true, nil
 	}
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 && strings.TrimSpace(out) == "" {
-		return false, nil
+	if errors.As(err, &exit) {
+		switch exit.ExitCode() {
+		case 2:
+			return false, nil
+		case 129: // Git's usage status for an unsupported option.
+			return legacyRefExists(ctx, opts, ref)
+		}
 	}
 	return false, fmt.Errorf("resolve git ref %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
+}
+
+// Older Git uses the files backend. Its exact lookup checks packed refs, but
+// reports both a missing and an unreadable loose ref with status 1.
+func legacyRefExists(ctx context.Context, opts Options, ref string) (bool, error) {
+	if err := run(ctx, opts.RepoPath, opts.Git, "check-ref-format", ref); err != nil {
+		return false, err
+	}
+	out, err := output(ctx, opts.RepoPath, opts.Git, "show-ref", "--verify", "--quiet", ref)
+	if canceled := ctx.Err(); canceled != nil {
+		return false, canceled
+	}
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return false, fmt.Errorf("resolve git ref %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
+	}
+	loose, pathErr := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--git-path", ref)
+	if pathErr != nil {
+		return false, fmt.Errorf("locate git ref %s: %w\n%s", redactGitURLs(ref), pathErr, strings.TrimSpace(loose))
+	}
+	path := strings.TrimRight(loose, "\r\n")
+	if !filepath.IsAbs(path) {
+		path = pathjoin.Under(opts.RepoPath, path)
+	}
+	info, statErr := os.Lstat(path)
+	if os.IsNotExist(statErr) || (statErr == nil && info.IsDir()) {
+		return false, ctx.Err()
+	}
+	if statErr != nil {
+		return false, statErr
+	}
+	return false, fmt.Errorf("cannot read existing git ref %s: %w", redactGitURLs(ref), err)
 }
 
 func syncBranchForWrite(ctx context.Context, opts Options) error {
