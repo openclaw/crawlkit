@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish complete release-cache records by rename under the selected cache directory. Preserve literal directory spelling and leave existing readers on their previous record.
+
 - Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
 
 - Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
