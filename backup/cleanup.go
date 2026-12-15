@@ -168,7 +168,7 @@ func retainedObjects(ctx context.Context, keep map[string]bool) (map[entryHint][
 // Names already matched verbatim are excluded by the caller. Resolve the
 // remaining entries before unlinking anything in the archive.
 func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates []string) ([]string, error) {
-	if len(candidates) == 0 || len(keep) == 0 {
+	if len(candidates) == 0 {
 		return candidates, ctx.Err()
 	}
 	byFile, err := retainedObjects(ctx, keep)
@@ -186,6 +186,11 @@ func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates
 		}
 		if err != nil {
 			return nil, err
+		}
+		// An old object name may now be a directory traversed by unrelated
+		// or retained paths. A directory is never a ciphertext to unlink.
+		if info.IsDir() {
+			continue
 		}
 		retained := false
 		for _, entry := range byFile[hint(info)] {
