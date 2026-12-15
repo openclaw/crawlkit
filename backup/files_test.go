@@ -454,3 +454,21 @@ func TestRestoreValidatesAllFileMetadataBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestBackupRejectsUnrepresentableFilePaths(t *testing.T) {
+	ctx := context.Background()
+	cfg := publicationConfig(t)
+	source := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(source, []byte("archive bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"media/a\xff", "media/a\x00"} {
+		files := []File{{Path: name, Source: source}}
+		if _, err := WriteSnapshotWithFiles(ctx, cfg, nil, files, Manifest{}); err == nil {
+			t.Errorf("published unrepresentable file path %q", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Repo, "manifest.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected manifest after rejected writes: %v", err)
+	}
+}

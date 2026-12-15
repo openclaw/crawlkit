@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"filippo.io/age"
 )
@@ -670,8 +671,8 @@ func ensureDirectory(dir string) error {
 }
 
 func cleanFilePath(value string) (string, error) {
-	if value == "" || strings.Contains(value, "\\") {
-		return "", fmt.Errorf("invalid backup file path: %s", value)
+	if value == "" || !utf8.ValidString(value) || strings.ContainsAny(value, "\\\x00") {
+		return "", fmt.Errorf("invalid backup file path: %q", value)
 	}
 	clean := path.Clean(value)
 	local := filepath.FromSlash(clean)
