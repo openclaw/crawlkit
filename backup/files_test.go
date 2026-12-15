@@ -803,3 +803,37 @@ func TestRestoreReplacesLongAttachmentName(t *testing.T) {
 		t.Fatalf("restored file = %q, %v", b, err)
 	}
 }
+
+func TestPruneUsesResolvedManifestAndAttachmentNames(t *testing.T) {
+	root := t.TempDir()
+	files := filepath.Join(root, "data", "Files")
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(root, "data", "Keep.age")
+	stale := filepath.Join(root, "data", "old.age")
+	attachment := filepath.Join(files, "attachment.age")
+	for _, path := range []string{keep, stale, attachment} {
+		if err := os.WriteFile(path, []byte("object"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := "Keep.age"
+	if _, err := os.Stat(filepath.Join(root, "data", "keep.age")); err == nil {
+		name = "keep.age"
+	}
+	_, reservedErr := os.Stat(filepath.Join(root, "data", "files"))
+	if err := RemoveStaleShards(root, []ShardEntry{{Path: " data/" + name + " "}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("retained path: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale shard: %v", err)
+	}
+	_, err := os.Stat(attachment)
+	if reservedErr == nil && err != nil || os.IsNotExist(reservedErr) && !os.IsNotExist(err) {
+		t.Fatalf("attachment directory lookup: %v, object after prune: %v", reservedErr, err)
+	}
+}
