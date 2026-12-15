@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // HasPOSIXParent reports a parent component that must be resolved by the filesystem.
@@ -29,6 +30,15 @@ func ResolveDir(dir string) (string, error) {
 // AbsoluteDir keeps an existing directory usable after the caller changes
 // working directory. Resolve parent components before Abs cleans the path.
 func AbsoluteDir(dir string) (string, error) {
+	if filepath.Separator == '/' && !filepath.IsAbs(dir) {
+		// Getwd in os can return a logical PWD containing symlinks. Anchor
+		// the literal spelling before resolving ".." against the filesystem.
+		cwd, err := syscall.Getwd()
+		if err != nil {
+			return "", err
+		}
+		dir = strings.TrimSuffix(cwd, "/") + "/" + dir
+	}
 	resolved, err := ResolveDir(dir)
 	if err != nil {
 		return "", err

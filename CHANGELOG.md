@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change.
+- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change, including when started from a symlinked working directory.
 
 - Keep stable cache copy paths and their cleanup usable after the caller changes working directory.
 

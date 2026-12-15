@@ -55,3 +55,34 @@ func TestDirectorySelection(t *testing.T) {
 		}
 	}
 }
+
+func TestAbsoluteDirFromSymlinkWorkingDirectory(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX working directory")
+	}
+	base := t.TempDir()
+	actual := filepath.Join(base, "real")
+	inner := filepath.Join(actual, "inner")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(inner, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(alias)
+	t.Setenv("PWD", alias)
+	got, err := AbsoluteDir("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	info, err := os.Stat(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(actual)
+	if err != nil || !os.SameFile(info, want) {
+		t.Fatalf("absolute parent %q differs from %q: %v", got, actual, err)
+	}
+}
