@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 func stateTestURI(path string) string {
@@ -390,5 +390,41 @@ func TestMappedEntityRowIDFields(t *testing.T) {
 		if r, ok, err := s.Get(ctx, "source", "kind", "id"); err != nil || !ok || r.Cursor != "2" {
 			t.Fatalf("declared cursor = %+v, %t, %v", r, ok, err)
 		}
+	}
+}
+
+func TestDefaultAdapterSetNeedsNoSelect(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := EnsureScopedSchema(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureCursorSchema(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Raw(func(raw any) error {
+		return raw.(sqlite.AuthorizerRegisterer).RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, _, _, _, _ string) sqlite.AuthorizerReturnCode {
+			if action == sqlite.AuthSelect {
+				return sqlite.AuthorizerDeny
+			}
+			return sqlite.AuthorizerOK
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScoped(conn).Set(ctx, "s", "first"); err != nil {
+		t.Error(err)
+	}
+	if err := NewCursor(conn).Set(ctx, "s", "k", "i", "second"); err != nil {
+		t.Error(err)
 	}
 }
