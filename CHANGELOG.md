@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.
+
 - Sync the checked-out archive branch when a local tag has the same name.
 
 - Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
