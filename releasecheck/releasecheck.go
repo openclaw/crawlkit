@@ -296,10 +296,11 @@ func cachePath(opts Options) string {
 	if name == "" {
 		name = strings.TrimSpace(opts.Repo)
 	}
-	if name == "" {
+	leaf := name + ".json"
+	if name == "" || !filepath.IsLocal(leaf) || filepath.Base(leaf) != leaf {
 		return ""
 	}
-	return filepath.Join(dir, "releasecheck", name+".json")
+	return filepath.Join(dir, "releasecheck", leaf)
 }
 
 func versionLess(current, latest string) bool {

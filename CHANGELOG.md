@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
+
 - Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
 
 - Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
