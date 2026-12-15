@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -270,5 +271,43 @@ func TestSyncSidecarTreeReplacesLongFileName(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dest); err != nil || string(got) != "new" {
 		t.Fatalf("replacement = %q, %v", got, err)
+	}
+}
+
+func TestSyncSidecarTreeCancellationInCallbacks(t *testing.T) {
+	for _, callback := range []string{"include", "prune"} {
+		for _, selected := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%t", callback, selected), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				opts := SidecarTreeOptions{SourceDir: t.TempDir(), RootDir: t.TempDir(), TargetDir: "pages"}
+				chosen := func(string) bool {
+					cancel()
+					return selected
+				}
+				if callback == "include" {
+					opts.Include = chosen
+					if err := os.WriteFile(filepath.Join(opts.SourceDir, "page"), []byte("new"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					opts.Prune = chosen
+				}
+				parent := filepath.Join(opts.RootDir, opts.TargetDir)
+				if err := os.Mkdir(parent, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				dest := filepath.Join(parent, "page")
+				if err := os.WriteFile(dest, []byte("old"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := SyncSidecarTree(ctx, opts); !errors.Is(err, context.Canceled) {
+					t.Errorf("sync returned %v, want cancellation", err)
+				}
+				if body, err := os.ReadFile(dest); err != nil || string(body) != "old" {
+					t.Errorf("existing sidecar = %q, %v", body, err)
+				}
+			})
+		}
 	}
 }

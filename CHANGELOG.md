@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Honor cancellation during sidecar selection before replacing or pruning the selected file.
+
 - Sync sidecars whose filenames occupy the filesystem’s full component length.
 
 - Preserve owner access to snapshot manifests, table shards, and managed sidecars published under restrictive umasks.
