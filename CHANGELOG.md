@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve later links in the source path when a SQLite capture encounters independent hard links.
+
 - Allow SQLite captures through a separate hard link to a directory symlink being replaced.
 
 - Stage SQLite copies through the selected directory spelling and return paths that can reopen every captured bundle member and the previous files retained after a failed rollback.

@@ -75,3 +75,39 @@ func TestSnapshotSQLiteThroughIndependentHardLinkToDirectorySymlink(t *testing.T
 		})
 	}
 }
+
+func TestSnapshotSQLitePreservesLaterSourceLink(t *testing.T) {
+	sourceDir, dest := t.TempDir(), t.TempDir()
+	data := filepath.Join(dest, "real")
+	writeFile(t, data, "original")
+	prior := filepath.Join(dest, "db-wal")
+	if err := os.Symlink("real", prior); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(sourceDir, "input")
+	if err := unix.Linkat(unix.AT_FDCWD, prior, unix.AT_FDCWD, source, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(prior, filepath.Join(sourceDir, "real")); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dest, Name: "db"})
+	if err == nil || snapshot.Path != "" {
+		t.Fatalf("expected refusal for a destination used later in the source path: %v, %v", snapshot, err)
+	}
+	after, err := os.Lstat(prior)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("old directory entry changed: %v", err)
+	}
+	if got, err := os.ReadFile(source); err != nil || string(got) != "original" {
+		t.Fatalf("reopen input: %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dest)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("refused capture left unexpected entries: %v, %v", entries, err)
+	}
+}

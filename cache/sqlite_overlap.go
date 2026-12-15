@@ -237,7 +237,11 @@ func sqliteSourceUsesEntry(source, target, stage string, entry os.FileInfo) (boo
 			return false, err
 		}
 		if os.SameFile(info, entry) {
-			return sameSQLiteEntry(source, target, stage)
+			same, err := sameSQLiteEntry(source, target, stage)
+			if err != nil || same {
+				return same, err
+			}
+			// An independent link can lead to the destination at a later hop.
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			return false, nil
