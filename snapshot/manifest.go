@@ -58,6 +58,9 @@ func ReadManifest(rootDir string) (Manifest, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Manifest{}, fmt.Errorf("parse manifest: %w", err)
 	}
+	if err := validateJSONText(data); err != nil {
+		return Manifest{}, fmt.Errorf("parse manifest: %w", err)
+	}
 	return manifest, nil
 }
 
