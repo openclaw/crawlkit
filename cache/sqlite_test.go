@@ -525,3 +525,23 @@ func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestSQLiteBundlePromotesRequestedMainSpelling(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Archive.DB"), "old")
+	if _, err := os.Stat(filepath.Join(dir, "archive.db")); os.IsNotExist(err) {
+		t.Skip("case-sensitive filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "source")
+	writeFile(t, source, "new")
+	s, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "archive.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(s.Path) {
+		t.Fatalf("returned %q, directory contains %v, %v", s.Path, entries, err)
+	}
+}

@@ -153,10 +153,6 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 		}
 		old = append(old, suffix)
 	}
-	// Replacing only the main file is one atomic filesystem operation.
-	if len(old) <= 1 && (len(old) == 0 || old[0] == "") && copied[""] && !copied["-wal"] && !copied["-shm"] {
-		return false, os.Rename(staged, target)
-	}
 	var names map[string]bool
 	if len(old) > 0 {
 		var err error

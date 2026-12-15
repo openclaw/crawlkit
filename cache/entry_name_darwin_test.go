@@ -3,6 +3,7 @@ package cache
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,9 @@ func TestStoredEntryNameWithoutDirectoryRead(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	for _, name := range []string{"Archive", "Alternative", "Pointer"} {
 		path := filepath.Join(dir, name)
+		if _, err := os.Lstat(filepath.Join(dir, strings.ToLower(name))); err == nil {
+			path = filepath.Join(dir, strings.ToLower(name))
+		}
 		if stored, ok := storedEntryName(path); !ok || stored != name {
 			t.Errorf("stored name for %q = %q, %t", name, stored, ok)
 		}
