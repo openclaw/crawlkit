@@ -111,7 +111,10 @@ func NewScopedMapped(db execQuerier, mapping ScopedMapping) (*ScopedStore, error
 }
 
 func (s *ScopedStore) Set(ctx context.Context, scope, cursor string) error {
-	updatedAt := s.now().UTC()
+	updatedAt, err := stateTimestamp(s.now())
+	if err != nil {
+		return err
+	}
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s)
@@ -120,7 +123,7 @@ on conflict(%s) do update set
   %s = excluded.%s,
   %s = excluded.%s
 `, quote(m.Table), quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), mappedValues("?, ?, ?", s.declared), quote(m.Scope), quote(m.Cursor), quote(m.Cursor), quote(m.UpdatedAt), quote(m.UpdatedAt))
-	_, err := s.db.ExecContext(ctx, query, scope, cursor, updatedAt.Format(time.RFC3339Nano))
+	_, err = s.db.ExecContext(ctx, query, scope, cursor, updatedAt)
 	if err != nil {
 		return fmt.Errorf("set scoped sync state: %w", err)
 	}
@@ -177,7 +180,10 @@ func NewCursorMapped(db execQuerier, mapping CursorMapping) (*CursorStore, error
 }
 
 func (s *CursorStore) Set(ctx context.Context, source, entityType, entityID, cursor string) error {
-	syncedAt := s.now().UTC()
+	syncedAt, err := stateTimestamp(s.now())
+	if err != nil {
+		return err
+	}
 	m := s.mapping
 	query := fmt.Sprintf(`
 insert into %s(%s, %s, %s, %s, %s)
@@ -186,7 +192,7 @@ on conflict(%s, %s, %s) do update set
   %s = excluded.%s,
   %s = excluded.%s
 `, quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), mappedValues("?, ?, ?, ?, ?", s.declared), quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.Cursor), quote(m.SyncedAt), quote(m.SyncedAt))
-	_, err := s.db.ExecContext(ctx, query, source, entityType, entityID, cursor, syncedAt.Format(time.RFC3339Nano))
+	_, err = s.db.ExecContext(ctx, query, source, entityType, entityID, cursor, syncedAt)
 	if err != nil {
 		return fmt.Errorf("set cursor sync state: %w", err)
 	}

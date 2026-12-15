@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
+
 - Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.
 
 - Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
