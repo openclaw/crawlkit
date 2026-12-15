@@ -45,7 +45,12 @@ func TestShardAssignmentMaximizesHealthyReuse(t *testing.T) {
 		}
 		for healthy := 0; healthy < 16; healthy++ {
 			pool := newShardReuse()
+			checked := map[shardCheck]bool{}
 			pool.verify = func(_ context.Context, _ Config, key shardCheck) (int64, bool, error) {
+				if checked[key] {
+					t.Fatalf("requests %v, healthy %04b: verified %s twice", sequence, healthy, key.path)
+				}
+				checked[key] = true
 				return 17, bit[key.path]&healthy != 0, nil
 			}
 			used := map[*shardAssignment]int{}

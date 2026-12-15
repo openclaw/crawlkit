@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names.
+- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names. Each candidate ciphertext is checked once per expected digest and length during a locked refresh.
 
 - Keep newly generated backup identities readable by their owner under restrictive umasks.
 

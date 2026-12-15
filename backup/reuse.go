@@ -37,6 +37,10 @@ func verifyShard(ctx context.Context, cfg Config, check shardCheck) (int64, bool
 }
 
 func (r *shardReuse) check(ctx context.Context, cfg Config, key shardCheck) (int64, bool, error) {
+	// The current holder already verified these bytes under the writer lock.
+	if owner := r.assigned[key.path]; owner != nil && owner.request.hash == key.hash && owner.request.plainBytes == key.plainBytes {
+		return owner.entry.Bytes, true, nil
+	}
 	if r.rejected[key] {
 		return 0, false, nil
 	}
