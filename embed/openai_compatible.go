@@ -23,13 +23,13 @@ type openAIEmbeddingRequest struct {
 }
 
 type openAIEmbeddingResponse struct {
-	Model string                `json:"model"`
-	Data  []openAIEmbeddingItem `json:"data"`
+	Model responseField[string]                `json:"model"`
+	Data  responseField[[]openAIEmbeddingItem] `json:"data"`
 }
 
 type openAIEmbeddingItem struct {
-	Index     *int                    `json:"index"`
-	Embedding embeddingArray[float64] `json:"embedding"`
+	Index     responseField[*int]                    `json:"index"`
+	Embedding responseField[embeddingArray[float64]] `json:"embedding"`
 }
 
 func newOpenAICompatibleProvider(settings providerSettings) Provider {
@@ -57,15 +57,16 @@ func (p *openAICompatibleProvider) Embed(ctx context.Context, inputs []string) (
 	if err := postJSON(ctx, p.client, p.baseURL+"/embeddings", p.apiKey, p.userAgent, payload, &response); err != nil {
 		return EmbeddingBatch{}, err
 	}
-	if len(response.Data) != len(inputs) {
-		return EmbeddingBatch{}, fmt.Errorf("openai-compatible embedding response returned %d vectors for %d inputs", len(response.Data), len(inputs))
+	items := response.Data.value
+	if len(items) != len(inputs) {
+		return EmbeddingBatch{}, fmt.Errorf("openai-compatible embedding response returned %d vectors for %d inputs", len(items), len(inputs))
 	}
 	vectors := make([][]float64, len(inputs))
 	seen := make([]bool, len(inputs))
-	for position, item := range response.Data {
+	for position, item := range items {
 		index := position
-		if item.Index != nil {
-			index = *item.Index
+		if item.Index.value != nil {
+			index = *item.Index.value
 		}
 		if index < 0 || index >= len(inputs) {
 			return EmbeddingBatch{}, fmt.Errorf("openai-compatible embedding response index %d out of range", index)
@@ -74,7 +75,7 @@ func (p *openAICompatibleProvider) Embed(ctx context.Context, inputs []string) (
 			return EmbeddingBatch{}, fmt.Errorf("openai-compatible embedding response duplicate index %d", index)
 		}
 		seen[index] = true
-		vectors[index] = item.Embedding
+		vectors[index] = item.Embedding.value
 	}
 	dimensions, err := inferDimensions(vectors)
 	if err != nil {
@@ -84,7 +85,7 @@ func (p *openAICompatibleProvider) Embed(ctx context.Context, inputs []string) (
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
-	model := response.Model
+	model := response.Model.value
 	if model == "" {
 		model = p.model
 	}

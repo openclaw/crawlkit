@@ -10,6 +10,20 @@ import (
 	"net/http"
 )
 
+// Keep wire fields single-valued, including when the first value was null.
+type responseField[T any] struct {
+	value T
+	seen  bool
+}
+
+func (f *responseField[T]) UnmarshalJSON(data []byte) error {
+	if f.seen {
+		return errors.New("embedding response contains a repeated field")
+	}
+	f.seen = true
+	return json.Unmarshal(data, &f.value)
+}
+
 // embeddingArray contains only JSON numbers or arrays of numbers. Reject null
 // before encoding/json can retain an old coordinate or synthesize a zero.
 type embeddingArray[T any] []T
