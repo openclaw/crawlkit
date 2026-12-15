@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
+
 - Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
 
 - Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy.

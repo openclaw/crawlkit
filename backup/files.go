@@ -51,7 +51,6 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 	if err := validateWindowsPathSpelling(root); err != nil {
 		return nil, err
 	}
-	root = filepath.Clean(root)
 	if root == "" || root == "." {
 		return nil, fmt.Errorf("file root is required")
 	}
@@ -61,13 +60,23 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 			return nil, err
 		}
 	}
+	root, err := collectionRoot(root)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if root == "." {
+		return nil, fmt.Errorf("file root is required")
+	}
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
 	var files []File
-	err := filepath.WalkDir(root, func(source string, entry os.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(source string, entry os.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -110,6 +119,27 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
+}
+
+// WalkDir joins child names lexically. Resolve parent components first, but
+// leave a terminal symlink for WalkDir to recognize and skip.
+func collectionRoot(root string) (string, error) {
+	if filepath.Separator != '/' || !strings.Contains("/"+root+"/", "/../") {
+		return filepath.Clean(root), nil
+	}
+	root = strings.TrimRight(root, "/")
+	for strings.HasSuffix(root, "/.") {
+		root = strings.TrimRight(strings.TrimSuffix(root, "/."), "/")
+	}
+	dir, leaf := filepath.Split(root)
+	if leaf == ".." {
+		return filepath.EvalSymlinks(root)
+	}
+	parent, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, leaf), nil
 }
 
 func writeFiles(ctx context.Context, cfg Config, old Manifest, files []File, reuseEncrypted bool, recordCreated func(string)) ([]FileEntry, []fileIndexRecord, error) {

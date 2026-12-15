@@ -14,6 +14,46 @@ import (
 	"github.com/openclaw/crawlkit/mirror"
 )
 
+func TestCollectFilesUsesSelectedSourceDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX parent components")
+	}
+	base := t.TempDir()
+	t.Chdir(base)
+	for _, dir := range []string{"physical/child", "physical/media", "media"} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("physical/child", "link"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("physical/media/sample", []byte("selected"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("media/sample", []byte("neighbor"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("media", "physical/alias"); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{"link/../media", base + "/link/../media/."} {
+		files, err := CollectFiles(t.Context(), root, "assets")
+		if err != nil || len(files) != 1 || files[0].Path != "assets/sample" {
+			t.Fatalf("collect %q: %+v, %v", root, files, err)
+		}
+		data, err := os.ReadFile(files[0].Source)
+		if err != nil || string(data) != "selected" {
+			t.Fatalf("source %q: %q, %v", files[0].Source, data, err)
+		}
+	}
+	for _, root := range []string{"missing/../media", "link/../alias/."} {
+		if files, err := CollectFiles(t.Context(), root, "assets"); err != nil || len(files) != 0 {
+			t.Fatalf("collect %q: %+v, %v", root, files, err)
+		}
+	}
+}
+
 func TestRestoreFileRejectsOversizedPayloadBeforeReadingItAll(t *testing.T) {
 	ctx := context.Background()
 	cfg := publicationConfig(t)
