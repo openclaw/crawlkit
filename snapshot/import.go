@@ -261,7 +261,7 @@ func importJSONLGzip(ctx context.Context, tx *sql.Tx, reader io.Reader, table st
 	scanner.Buffer(make([]byte, 0, 1024*1024), maxSnapshotRowBytes)
 	rows := 0
 	decodedRows := 0
-	for scanner.Scan() {
+	for ctx.Err() == nil && scanner.Scan() {
 		row, err := decodeSnapshotRow(scanner.Bytes(), false)
 		if err != nil {
 			return rows, fmt.Errorf("decode %s row: %w", table, err)
@@ -275,6 +275,9 @@ func importJSONLGzip(ctx context.Context, tx *sql.Tx, reader io.Reader, table st
 			if err != nil {
 				return rows, fmt.Errorf("filter %s row: %w", table, err)
 			}
+			if err := ctx.Err(); err != nil {
+				return rows, err
+			}
 			if !keep {
 				continue
 			}
@@ -287,6 +290,9 @@ func importJSONLGzip(ctx context.Context, tx *sql.Tx, reader io.Reader, table st
 			return rows, err
 		}
 		rows++
+	}
+	if err := ctx.Err(); err != nil {
+		return rows, err
 	}
 	// Scan through gzip EOF: Close alone does not verify the gzip checksum.
 	if err := scanner.Err(); err != nil {

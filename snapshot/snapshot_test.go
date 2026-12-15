@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,6 +77,51 @@ create table sync_state(source_name text, entity_type text, entity_id text, valu
 	}
 	if got != "api:cursor:x:1:now" {
 		t.Fatalf("exported sync state = %q", got)
+	}
+}
+
+func TestImportStopsShardCallbacksWhenFilterCancels(t *testing.T) {
+	const schema = "create table things(id integer primary key);"
+	src := exportTestDB(t, schema+"insert into things values(1),(2),(3)")
+	root := t.TempDir()
+	manifest, err := Export(t.Context(), ExportOptions{DB: src, RootDir: root, Tables: []string{"things"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, incremental := range []bool{false, true} {
+		for _, keep := range []bool{false, true} {
+			t.Run(fmt.Sprintf("incremental=%t/keep=%t", incremental, keep), func(t *testing.T) {
+				db := exportTestDB(t, schema+"insert into things values(99)")
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				filters, writes := 0, 0
+				filter := func(string, map[string]any) (bool, error) {
+					filters++
+					cancel()
+					return keep, nil
+				}
+				write := func(context.Context, *sql.Tx, string, map[string]any) error {
+					writes++
+					return nil
+				}
+				var err error
+				if incremental {
+					_, _, err = ImportIncremental(ctx, IncrementalImportOptions{
+						DB: db, RootDir: root, Current: manifest, Previous: Manifest{Version: manifest.Version},
+						Filter: filter, ImportRow: write,
+					})
+				} else {
+					_, err = Import(ctx, ImportOptions{DB: db, RootDir: root, Filter: filter, ImportRow: write})
+				}
+				if !errors.Is(err, context.Canceled) || filters != 1 || writes != 0 {
+					t.Errorf("import returned %v with %d filter and %d write calls", err, filters, writes)
+				}
+				var rows string
+				if err := db.QueryRow("select coalesce(group_concat(id), '') from things").Scan(&rows); err != nil || rows != "99" {
+					t.Errorf("after canceled import rows = %q, err = %v", rows, err)
+				}
+			})
+		}
 	}
 }
 
