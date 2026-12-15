@@ -333,7 +333,7 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 		}
 		// Distinct directories with the same resolved parent are siblings.
 		// The caller may traverse that parent without being able to stat it.
-		if len(a.names) > 1 && len(b.names) > 1 && a.names[1] == b.names[1] {
+		if len(a.names) > 1 && len(b.names) > 1 && sameSidecarParent(a.names[1], b.names[1]) {
 			return false, nil
 		}
 		next := &a
@@ -349,6 +349,16 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 			return false, err
 		}
 	}
+}
+
+// Windows can preserve the input casing of a UNC server or share. Compare
+// only the volume that way: directories below it can be case-sensitive.
+func sameSidecarParent(a, b string) bool {
+	if a == b {
+		return true
+	}
+	av, bv := filepath.VolumeName(a), filepath.VolumeName(b)
+	return av != "" && strings.EqualFold(av, bv) && a[len(av):] == b[len(bv):]
 }
 
 func sidecarAncestors(dir string) []string {
