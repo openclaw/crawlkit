@@ -28,8 +28,8 @@ type openAIEmbeddingResponse struct {
 }
 
 type openAIEmbeddingItem struct {
-	Index     *int      `json:"index"`
-	Embedding []float64 `json:"embedding"`
+	Index     *int                    `json:"index"`
+	Embedding embeddingArray[float64] `json:"embedding"`
 }
 
 func newOpenAICompatibleProvider(settings providerSettings) Provider {

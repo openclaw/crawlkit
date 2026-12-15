@@ -20,8 +20,8 @@ type ollamaEmbedRequest struct {
 }
 
 type ollamaEmbedResponse struct {
-	Model      string      `json:"model"`
-	Embeddings [][]float32 `json:"embeddings"`
+	Model      string                    `json:"model"`
+	Embeddings embeddingArray[[]float32] `json:"embeddings"`
 }
 
 func newOllamaProvider(settings providerSettings) Provider {

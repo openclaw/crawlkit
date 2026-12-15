@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject null embedding coordinates from compatible and Ollama responses before they can become zero-valued vector entries.
+
 - Keep exhausted worker claims terminal when the persisted attempt count reaches the largest supported integer and preserve that count during the terminal write.
 
 - Preserve queue context values while releasing worker claims after persistence failures or cancellation. A cancellation during release shares the cleanup deadline with the remaining claims.
