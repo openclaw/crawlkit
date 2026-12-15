@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject tree and commit objects when reading a historical file, including directories and submodule commits.
+
 - Preserve the previous snapshot when manifest text contains invalid UTF-8 that would change a name, path, or map key during JSON encoding.
 
 - Refuse relative SQLite opens after the working directory has been removed, preserving any database at its former location.

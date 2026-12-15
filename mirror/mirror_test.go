@@ -1583,6 +1583,58 @@ func TestCommitsChangingTreatsPathsLiterally(t *testing.T) {
 	}
 }
 
+func TestReadFileAtRequiresBlob(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{RepoPath: t.TempDir()}
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(opts.RepoPath, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const contents = "missing-target"
+	if err := os.WriteFile(filepath.Join(opts.RepoPath, "dir", "file"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Commit(ctx, opts, "record tree"); err != nil {
+		t.Fatal(err)
+	}
+	head, err := ResolveCommit(ctx, opts, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := output(ctx, opts.RepoPath, "git", "rev-parse", "HEAD:dir/file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Build both link types in the index so the fixture also works on Windows.
+	if err := run(ctx, opts.RepoPath, "git", "update-index", "--add",
+		"--cacheinfo", "120000,"+strings.TrimSpace(blob)+",link",
+		"--cacheinfo", "160000,"+head+",module"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, opts.RepoPath, "git", "-c", "commit.gpgsign=false", "-c", "user.name=crawlkit",
+		"-c", "user.email=crawlkit@example.invalid", "commit", "-m", "record links"); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := ResolveCommit(ctx, opts, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"dir/file", "link"} {
+		body, resolved, err := ReadFileAt(ctx, opts, "HEAD", path)
+		if err != nil || resolved != commit || string(body) != contents {
+			t.Errorf("read blob %q = %q at %q, %v", path, body, resolved, err)
+		}
+	}
+	for _, path := range []string{"dir", "module"} {
+		body, resolved, err := ReadFileAt(ctx, opts, "HEAD", path)
+		if err == nil || body != nil || resolved != "" {
+			t.Errorf("read non-blob %q = %q at %q, %v", path, body, resolved, err)
+		}
+	}
+}
+
 func TestReadFileAtWithGitTracing(t *testing.T) {
 	ctx := context.Background()
 	opts := Options{RepoPath: t.TempDir()}
