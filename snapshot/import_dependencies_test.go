@@ -263,3 +263,35 @@ func TestIncrementalCatalogWithApplicationCollation(t *testing.T) {
 		})
 	}
 }
+
+func TestIncrementalImportWithPragmaTableNames(t *testing.T) {
+	for _, tc := range []struct{ name, ddl string }{
+		{"main table", "create table main.Pragma_Foreign_Key_List(label)"},
+		{"temp table", "create table temp.Pragma_Foreign_Key_List(label)"},
+		{"both tables", "create table main.pragma_foreign_key_list(label); create table temp.PRAGMA_FOREIGN_KEY_LIST(label)"},
+		{"main view", "create view main.Pragma_Foreign_Key_List as select 1 as label"},
+		{"temp view", "create view temp.Pragma_Foreign_Key_List as select 1 as label"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, current := integritySnapshot(t, []map[string]any{{"id": "a", "body": "stored"}})
+			db := exportTestDB(t, "create table things(id text primary key, body text)")
+			db.SetMaxOpenConns(1)
+			mustExec(t, db, tc.ddl)
+			// An unrelated table can use a quoted name and an implicit parent key.
+			mustExec(t, db, `create table "reader's notes"(ref references things)`)
+			err := runIntegrityImport(t, "merge", current, ImportOptions{DB: db, RootDir: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body string
+			if err := db.QueryRow("select body from things where id='a'").Scan(&body); err != nil || body != "stored" {
+				t.Fatalf("imported body = %q, err = %v", body, err)
+			}
+			mustExec(t, db, `create table "writer's notes"(ref references things on delete cascade)`)
+			err = runIntegrityImport(t, "merge", current, ImportOptions{DB: db, RootDir: root})
+			if err == nil || !strings.Contains(err.Error(), "ON DELETE CASCADE") {
+				t.Fatalf("expected cascade dependency, got %v", err)
+			}
+		})
+	}
+}

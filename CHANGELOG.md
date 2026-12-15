@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
+
 - Preserve caller-owned logging attributes when a progress tracker reports a failure.
 
 - Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component. If the selected key is missing and a key file exists at the earlier home-relative location, the error identifies its path. If both files exist, the selected key wins. Configure the previous key’s explicit path to recover archives encrypted to its recipient.
