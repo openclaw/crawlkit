@@ -145,11 +145,13 @@ func expandJob(name string, job Job) ([]expandedJob, error) {
 		return []expandedJob{{command: append([]string(nil), job.Command...)}}, nil
 	}
 	out := make([]expandedJob, 0, len(job.Repos))
+	seen := make(map[string]bool, len(job.Repos))
 	for _, repo := range job.Repos {
 		repo = strings.TrimSpace(repo)
-		if repo == "" {
+		if repo == "" || seen[repo] {
 			continue
 		}
+		seen[repo] = true
 		command := make([]string, len(job.Command))
 		for i, arg := range job.Command {
 			command[i] = strings.ReplaceAll(arg, "{repo}", repo)
