@@ -794,3 +794,26 @@ func TestImportRejectsLossyManifestText(t *testing.T) {
 		})
 	}
 }
+
+func TestGenericImportRejectsAliasedColumns(t *testing.T) {
+	for _, mode := range []string{"full", "replace", "merge"} {
+		t.Run(mode, func(t *testing.T) {
+			root, manifest := integritySnapshot(t, []map[string]any{{"id": "one", "ID": "two", "body": "new"}})
+			db := integrityDB(t)
+			if err := runIntegrityImport(t, mode, manifest, ImportOptions{DB: db, RootDir: root}); err == nil {
+				t.Fatal("accepted two values for the same SQLite column")
+			}
+			assertIntegrityCount(t, db, "select count(*) from things", 1)
+			assertIntegrityCount(t, db, "select count(*) from things where id='old' and body='original'", 1)
+		})
+	}
+}
+
+func TestGenericImportRetainsDistinctNonASCIIColumns(t *testing.T) {
+	root, manifest := integritySnapshot(t, []map[string]any{{"Ä": "upper", "ä": "lower"}})
+	db := exportTestDB(t, `create table things("Ä" text, "ä" text)`)
+	if err := runIntegrityImport(t, "full", manifest, ImportOptions{DB: db, RootDir: root}); err != nil {
+		t.Fatal(err)
+	}
+	assertIntegrityCount(t, db, `select count(*) from things where "Ä"='upper' and "ä"='lower'`, 1)
+}

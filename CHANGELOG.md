@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject snapshot rows that supply multiple values for one SQLite column through differently cased keys.
+
 - Reject malformed Unicode in snapshot manifests before import can select a different table or shard.
 
 - Preserve caller-owned logging attributes when a progress tracker reports a failure.
