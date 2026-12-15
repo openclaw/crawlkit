@@ -3,6 +3,7 @@ package releasecheck
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -257,11 +258,16 @@ func fetchLatest(ctx context.Context, opts Options, url string) (latestRelease, 
 }
 
 func readCache(opts Options) (cacheFile, bool) {
-	path := cachePath(opts)
-	if path == "" {
+	root, leaf, err := openCache(opts, false)
+	if err != nil {
 		return cacheFile{}, false
 	}
-	data, err := os.ReadFile(path)
+	defer root.Close()
+	info, err := root.Lstat(leaf)
+	if err != nil || !info.Mode().IsRegular() {
+		return cacheFile{}, false
+	}
+	data, err := root.ReadFile(leaf)
 	if err != nil {
 		return cacheFile{}, false
 	}
@@ -273,25 +279,53 @@ func readCache(opts Options) (cacheFile, bool) {
 }
 
 func writeCache(opts Options, cached cacheFile) {
-	path := cachePath(opts)
-	if path == "" {
+	root, leaf, err := openCache(opts, true)
+	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
+	defer root.Close()
 	data, err := json.MarshalIndent(cached, "", "  ")
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(path, append(data, '\n'), 0o600)
+	tmp := ".release-" + rand.Text() + ".tmp"
+	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return
+	}
+	defer root.Remove(tmp)
+	_, err = file.Write(append(data, '\n'))
+	closeErr := file.Close()
+	if err == nil && closeErr == nil {
+		_ = root.Rename(tmp, leaf)
+	}
 }
 
-func cachePath(opts Options) string {
-	dir := strings.TrimSpace(opts.CacheDir)
-	if dir == "" {
-		return ""
+func openCache(opts Options, create bool) (*os.Root, string, error) {
+	leaf := cacheFilename(opts)
+	if leaf == "" || strings.TrimSpace(opts.CacheDir) == "" {
+		return nil, "", errors.New("release cache disabled")
 	}
+	if create {
+		if err := os.MkdirAll(opts.CacheDir, 0755); err != nil {
+			return nil, "", err
+		}
+	}
+	base, err := os.OpenRoot(opts.CacheDir)
+	if err != nil {
+		return nil, "", err
+	}
+	defer base.Close()
+	if create {
+		if err := base.Mkdir("releasecheck", 0755); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, "", err
+		}
+	}
+	dir, err := base.OpenRoot("releasecheck")
+	return dir, leaf, err
+}
+
+func cacheFilename(opts Options) string {
 	name := strings.TrimSpace(opts.AppName)
 	if name == "" {
 		name = strings.TrimSpace(opts.Repo)
@@ -300,7 +334,7 @@ func cachePath(opts Options) string {
 	if name == "" || !filepath.IsLocal(leaf) || filepath.Base(leaf) != leaf {
 		return ""
 	}
-	return filepath.Join(dir, "releasecheck", leaf)
+	return leaf
 }
 
 func versionLess(current, latest string) bool {

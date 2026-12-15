@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish complete release-cache records by rename under the selected cache directory. Preserve literal directory spelling and leave existing readers on their previous record.
+
 - Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
 
 - Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.

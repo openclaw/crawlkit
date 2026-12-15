@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -387,15 +388,56 @@ func TestReleaseCacheRequiresMatchingSource(t *testing.T) {
 func TestCachePathUsesOnlySingleComponentNames(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"nested/name", "../name", "dir/../../name", filepath.Join(dir, "name")} {
-		if got := cachePath(Options{AppName: name, CacheDir: dir}); got != "" {
+		if got := cacheFilename(Options{AppName: name, CacheDir: dir}); got != "" {
 			t.Errorf("cache path accepted non-local app name %q", name)
 		}
-		if got := cachePath(Options{Repo: name, CacheDir: dir}); got != "" {
+		if got := cacheFilename(Options{Repo: name, CacheDir: dir}); got != "" {
 			t.Errorf("cache path accepted non-local repository fallback %q", name)
 		}
 	}
-	want := filepath.Join(dir, "releasecheck", "app-name.json")
-	if got := cachePath(Options{AppName: " app-name ", CacheDir: dir}); got != want {
+	want := "app-name.json"
+	if got := cacheFilename(Options{AppName: " app-name ", CacheDir: dir}); got != want {
 		t.Errorf("cache path = %q, want %q", got, want)
+	}
+}
+
+func TestReleaseCachePublishesCompleteRecords(t *testing.T) {
+	opts := Options{AppName: "fixture", CacheDir: t.TempDir()}
+	old := cacheFile{CheckedAt: time.Unix(1, 0).UTC(), LatestVersion: "v1"}
+	next := cacheFile{CheckedAt: time.Unix(2, 0).UTC(), LatestVersion: "v2"}
+	writeCache(opts, old)
+	path := filepath.Join(opts.CacheDir, "releasecheck", "fixture.json")
+	prior := filepath.Join(opts.CacheDir, "prior.json")
+	if err := os.Link(path, prior); err != nil {
+		t.Skipf("filesystem requires hard-link support: %v", err)
+	}
+	writeCache(opts, next)
+	previous, err := os.Open(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer previous.Close()
+	var held cacheFile
+	if err := json.NewDecoder(previous).Decode(&held); err != nil || held.LatestVersion != "v1" {
+		t.Fatalf("previous reader saw %q, %v", held.LatestVersion, err)
+	}
+	if got, ok := readCache(opts); !ok || got.LatestVersion != "v2" {
+		t.Fatalf("new reader saw %q, ok=%v", got.LatestVersion, ok)
+	}
+}
+
+func TestCacheKeepsLiteralDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX trailing-space path")
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "cache ")
+	opts := Options{AppName: "fixture", CacheDir: path}
+	writeCache(opts, cacheFile{CheckedAt: time.Unix(1, 0), LatestVersion: "v1"})
+	if _, err := os.Stat(filepath.Join(path, "releasecheck", "fixture.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "cache")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("modified adjacent directory: %v", err)
 	}
 }
