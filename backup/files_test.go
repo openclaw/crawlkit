@@ -863,3 +863,32 @@ func TestPruneKeepsCiphertextReadThroughLinks(t *testing.T) {
 		t.Fatalf("retained ciphertext: %q, %v", got, err)
 	}
 }
+
+func TestPruneProtectsAttachmentsWhenFilesIsTheDataRoot(t *testing.T) {
+	cfg := publicationConfig(t)
+	data := filepath.Join(cfg.Repo, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".", filepath.Join(data, "files")); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	source := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(source, []byte("attachment"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: "file", Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(cfg.Repo, m.Shards); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if n, err := RestoreFiles(t.Context(), cfg, m, dir); err != nil || n != 1 {
+		t.Fatalf("restore after pruning = %d, %v", n, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "file")); err != nil || string(got) != "attachment" {
+		t.Fatalf("restored attachment = %q, %v", got, err)
+	}
+}
