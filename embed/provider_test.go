@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -566,10 +567,38 @@ func TestCompatibleProviderRejectsBinary32Overflow(t *testing.T) {
 
 func TestEmbeddingResponseMustEndAfterOneDocument(t *testing.T) {
 	body := `{"data":[{"embedding":[1]}]}`
-	for _, extra := range []string{` {"error":"extra document"}`, " ?"} {
+	for _, extra := range []string{` {"error":"extra document"}`, " ?", strings.Repeat(" ", 16384) + "x"} {
 		_, err := embedFixtureReply(t, ProviderOpenAICompatible, body+extra)
 		require.ErrorContains(t, err, "embedding response")
 	}
-	_, err := embedFixtureReply(t, ProviderOpenAICompatible, body+" \n\t")
+	_, err := embedFixtureReply(t, ProviderOpenAICompatible, body+strings.Repeat(" \n\t\r", 8192))
 	require.NoError(t, err)
+}
+
+type embeddingBodyTransport struct{ body io.Reader }
+
+func (tr embeddingBodyTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(tr.body), Header: make(http.Header)}, nil
+}
+
+type finalReadError struct{ err error }
+
+func (r *finalReadError) Read(p []byte) (int, error) {
+	if r.err == nil {
+		return 0, io.EOF
+	}
+	err := r.err
+	r.err = nil
+	return copy(p, `{"data":[{"embedding":[1]}]}`), err
+}
+
+func TestEmbeddingFinalReadError(t *testing.T) {
+	want := errors.New("response stream interrupted")
+	client := &http.Client{Transport: embeddingBodyTransport{&finalReadError{want}}}
+	provider, err := NewProvider(Config{Provider: ProviderOpenAICompatible, Model: "fixture", BaseURL: "http://localhost"}, WithHTTPClient(client), WithAPIKey(""))
+	require.NoError(t, err)
+	_, err = provider.Embed(t.Context(), []string{"one"})
+	if !errors.Is(err, want) {
+		t.Fatalf("expected final body error, got %v", err)
+	}
 }

@@ -21,6 +21,22 @@ func (values *embeddingArray[T]) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*[]T)(values))
 }
 
+// A decoder can consume the last complete JSON value before reporting the
+// error returned with its bytes. Replay that error on the next read.
+type responseReader struct {
+	body io.Reader
+	err  error
+}
+
+func (r *responseReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.body.Read(p)
+	r.err = err
+	return n, err
+}
+
 func postJSON(ctx context.Context, client *http.Client, endpoint, apiKey, userAgent string, payload any, target any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -47,15 +63,23 @@ func postJSON(ctx context.Context, client *http.Client, endpoint, apiKey, userAg
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return &HTTPError{StatusCode: resp.StatusCode, Body: string(msg), Header: resp.Header.Clone()}
 	}
-	decoder := json.NewDecoder(resp.Body)
+	reader := &responseReader{body: resp.Body}
+	decoder := json.NewDecoder(reader)
 	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("decode embedding response: %w", err)
 	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return errors.New("embedding response contains another JSON value")
+	trailer := io.MultiReader(decoder.Buffered(), reader)
+	var buf [4096]byte
+	for {
+		n, err := trailer.Read(buf[:])
+		if len(bytes.Trim(buf[:n], " \t\r\n")) != 0 {
+			return errors.New("embedding response contains trailing data")
 		}
-		return fmt.Errorf("decode embedding response trailer: %w", err)
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read embedding response trailer: %w", err)
+		}
 	}
-	return nil
 }
