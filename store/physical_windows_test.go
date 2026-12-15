@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ func TestRelativeDatabaseRejectsAmbiguousPhysicalName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Remove(target); err != nil {
+		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Error(err)
 		}
 	})
@@ -52,8 +53,27 @@ func TestRelativeDatabaseRejectsAmbiguousPhysicalName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
 	if version, err := db.SchemaVersion(t.Context()); err != nil || version != 1 {
 		t.Fatalf("neighbor version = %d, %v", version, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{target, "actual"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opened, err := Open(t.Context(), Options{Path: "db"})
+	if opened != nil {
+		_ = opened.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "ambiguous trailing spaces or dots") {
+		t.Fatalf("create through dangling ambiguous name: %v", err)
+	}
+	for _, name := range []string{target, "actual"} {
+		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("unexpected entry %q after refused creation: %v", name, err)
+		}
 	}
 }
