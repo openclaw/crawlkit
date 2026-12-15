@@ -405,3 +405,40 @@ func TestSidecarOverlapWithInaccessibleAncestor(t *testing.T) {
 		}
 	}
 }
+
+func TestSidecarOverlapIgnoresDestinationLinksWhenParentIsInaccessible(t *testing.T) {
+	for _, intermediate := range []bool{false, true} {
+		base := t.TempDir()
+		share := filepath.Join(base, "network", "share")
+		local := filepath.Join(base, "local")
+		source := filepath.Join(share, "pages", "source")
+		for _, dir := range []string{source, local} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link := filepath.Join(local, "pages")
+		target := filepath.Dir(source)
+		if !intermediate {
+			if err := os.Mkdir(link, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link, target = filepath.Join(link, "source"), source
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		lstat := func(path string) (os.FileInfo, error) {
+			if path == share {
+				return nil, os.ErrPermission
+			}
+			return os.Lstat(path)
+		}
+		for _, pair := range [][2]string{{source, local}, {local, source}} {
+			got, err := pathsOverlap(pair[0], pair[1], lstat)
+			if err != nil || got {
+				t.Fatalf("intermediate link = %v: overlap = %v, error = %v", intermediate, got, err)
+			}
+		}
+	}
+}

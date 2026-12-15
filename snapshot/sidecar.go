@@ -63,7 +63,7 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve sidecar target: %w", err)
 	}
-	overlap, err := pathsOverlap(sourceRoot, targetRoot, os.Stat)
+	overlap, err := pathsOverlap(sourceRoot, targetRoot, os.Lstat)
 	if err != nil {
 		return nil, fmt.Errorf("compare sidecar directories: %w", err)
 	}
@@ -309,12 +309,12 @@ func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct
 
 // Both paths are resolved absolute directories. Walk the deeper path first
 // so siblings meet at their common ancestor without querying its parents.
-func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (bool, error) {
-	leftRoot, err := stat(left)
+func pathsOverlap(left, right string, lstat func(string) (os.FileInfo, error)) (bool, error) {
+	leftRoot, err := lstat(left)
 	if err != nil {
 		return false, err
 	}
-	rightRoot, err := stat(right)
+	rightRoot, err := lstat(right)
 	if err != nil {
 		return false, err
 	}
@@ -345,7 +345,7 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 		}
 		next.names = next.names[1:]
 		parent := next.names[0]
-		next.info, err = stat(parent)
+		next.info, err = lstat(parent)
 		if errors.Is(err, fs.ErrPermission) {
 			// If parent aliases the other root, the same suffix under that
 			// root must reach origin. This lookup uses accessible directories
@@ -354,18 +354,36 @@ func pathsOverlap(left, right string, stat func(string) (os.FileInfo, error)) (b
 			if relErr != nil {
 				return false, relErr
 			}
-			alternate, lookupErr := stat(filepath.Join(other, suffix))
-			if lookupErr == nil && os.SameFile(alternate, originInfo) {
-				return true, nil
-			}
-			if lookupErr != nil && !errors.Is(lookupErr, fs.ErrNotExist) && !errors.Is(lookupErr, syscall.ENOTDIR) {
-				return false, lookupErr
+			matches, err := sidecarSuffixMatches(other, suffix, originInfo, lstat)
+			if matches || err != nil {
+				return matches, err
 			}
 			next.info = nil
 		} else if err != nil {
 			return false, err
 		}
 	}
+}
+
+// Only directory entries on the resolved path can establish ancestry. A
+// symlink in a disjoint destination can point back into the source.
+func sidecarSuffixMatches(root, suffix string, want os.FileInfo, lstat func(string) (os.FileInfo, error)) (bool, error) {
+	var info os.FileInfo
+	for _, component := range strings.Split(suffix, string(filepath.Separator)) {
+		root = filepath.Join(root, component)
+		var err error
+		info, err = lstat(root)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return false, nil
+		}
+	}
+	return os.SameFile(info, want), nil
 }
 
 // Windows can preserve the input casing of a UNC server or share. Compare
