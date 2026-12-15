@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select the latest job status by finish time across fractional seconds and UTC offsets.
+
 - Reject repeated SQLite tables in snapshot export requests before writing a pack.
 
 - Reject repeated JSON fields in snapshot rows before callbacks receive values with earlier fields silently discarded.

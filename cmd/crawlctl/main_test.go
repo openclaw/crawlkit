@@ -557,3 +557,21 @@ func TestLogsRejectsMultipleJobsAcrossSeparator(t *testing.T) {
 		}
 	}
 }
+
+func TestLatestRecordsForJobsComparesFinishInstants(t *testing.T) {
+	for _, tc := range []struct{ first, second, want string }{
+		{"2026-05-22T10:00:00Z", "2026-05-22T10:00:00.1Z", "second"},
+		{"2026-05-22T12:00:00+03:00", "2026-05-22T10:00:00Z", "second"},
+		{"2026-05-22T10:00:00Z", "2026-05-22T09:00:00-01:00", "second"},
+		{"2026-05-22T10:00:00Z", "unknown", "first"},
+		{"unknown", "2026-05-22T10:00:00Z", "second"},
+	} {
+		history := []scheduler.RunRecord{
+			{Job: "sync", ID: "first", FinishedAt: tc.first},
+			{Job: "sync", ID: "second", FinishedAt: tc.second},
+		}
+		if got := latestRecordsForJobs(history)["sync"].ID; got != tc.want {
+			t.Errorf("finish times %q, %q selected %s, want %s", tc.first, tc.second, got, tc.want)
+		}
+	}
+}
