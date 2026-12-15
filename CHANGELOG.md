@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Leave a missing config directory untouched when its TOML values cannot be encoded.
+
 - Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
 - Open relative database paths against the working directory selected at open, including later pooled and read-only connections.
 - Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
