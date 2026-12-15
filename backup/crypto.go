@@ -44,11 +44,15 @@ func readConfiguredIdentity(configured string) (string, []byte, error) {
 	if !os.IsNotExist(err) || previous == path {
 		return path, data, err
 	}
-	if _, statErr := os.Stat(previous); statErr != nil {
-		if os.IsNotExist(statErr) {
-			return path, nil, err
-		}
+	info, statErr := os.Stat(previous)
+	if os.IsNotExist(statErr) {
+		return path, nil, err
+	}
+	if statErr != nil {
 		return path, nil, statErr
+	}
+	if !info.Mode().IsRegular() {
+		return path, nil, err
 	}
 	// A concurrent creator may have published the selected identity during Stat.
 	if data, err := os.ReadFile(path); !os.IsNotExist(err) { // #nosec G304 -- configured local age identity.
@@ -83,6 +87,15 @@ func prepareIdentityTarget(path string) (string, error) {
 	}
 	if filepath.Separator != '/' || parent == "" {
 		parent = filepath.Dir(path)
+	}
+	if filepath.Separator == '/' && !filepath.IsAbs(parent) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		// PWD may name a symlink to the current directory. Keep ".." literal
+		// until EvalSymlinks has resolved that symlink.
+		parent = strings.TrimRight(cwd, "/") + "/" + parent
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", err
