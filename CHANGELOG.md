@@ -8,7 +8,7 @@
 
 - Check the current spelling of existing Windows restore destinations after a case-only rename.
 
-- Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name.
+- Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name, including in long archive paths.
 
 - Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
 

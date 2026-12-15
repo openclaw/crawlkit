@@ -4,26 +4,14 @@ import (
 	"os"
 	"strings"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"golang.org/x/sys/windows"
 )
 
 // physicalDBPath follows junctions as well as symlinks. Both the existing
 // prefix and the final database are passed as absolute paths.
 func physicalDBPath(path string) (string, error) {
-	name := path
-	if len(name) >= 248 && !strings.HasPrefix(name, `\\?\`) && !strings.HasPrefix(name, `\\.\`) {
-		if rest, unc := strings.CutPrefix(name, `\\`); unc {
-			name = `\\?\UNC\` + rest
-		} else {
-			name = `\\?\` + name
-		}
-	}
-	p, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return "", err
-	}
-	h, err := windows.CreateFile(p, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	h, err := pathjoin.OpenMetadata(path)
 	if err != nil {
 		return "", &os.PathError{Op: "open sqlite path", Path: path, Err: err}
 	}

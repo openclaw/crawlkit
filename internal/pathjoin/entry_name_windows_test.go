@@ -3,16 +3,36 @@ package pathjoin
 import (
 	"os"
 	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
 	"testing"
 )
 
 func TestStoredEntryNameWindows(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 110), strings.Repeat("b", 110), strings.Repeat("c", 72))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "Archive")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(file, filepath.Join(dir, "Second")); err != nil {
+	h, err := OpenMetadata(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	var flags uint32
+	if err := windows.GetVolumeInformationByHandle(h, nil, 0, nil, nil, &flags, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(dir, "Second")
+	if flags&windows.FILE_SUPPORTS_HARD_LINKS != 0 {
+		if err := os.Link(file, second); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.WriteFile(second, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Archive", "Second"} {

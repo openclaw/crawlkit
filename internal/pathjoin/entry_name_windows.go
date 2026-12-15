@@ -14,7 +14,7 @@ func StoredEntryName(path string) (string, bool) {
 	if leaf == "" || leaf == "." || leaf == ".." || strings.ContainsAny(leaf, "*?:") {
 		return "", false
 	}
-	p, err := windows.UTF16PtrFromString(filepath.FromSlash(path))
+	p, err := WindowsPath(path)
 	if err != nil {
 		return "", false
 	}
