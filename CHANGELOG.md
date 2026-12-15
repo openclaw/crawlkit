@@ -6,7 +6,7 @@
 
 - Capture a Windows SQLite main file at the filename limit when its optional WAL and SHM names exceed the volume’s component limit, including in directories that permit named access only.
 
-- Check the current spelling of existing Windows restore destinations after a case-only rename.
+- Check the current spelling of existing Windows restore destinations after a case-only rename and permit restores into newly created children when listing the parent is denied.
 
 - Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name, including in long archive paths.
 

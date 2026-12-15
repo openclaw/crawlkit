@@ -799,6 +799,11 @@ func TestRestoreDirectoryCanCreateWithoutListingParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	checkRestoreWithoutListing(t, root)
+}
+
+func checkRestoreWithoutListing(t *testing.T, root string) {
+	t.Helper()
 	cfg := publicationConfig(t)
 	source := filepath.Join(t.TempDir(), "source")
 	if err := os.WriteFile(source, []byte("contents"), 0o600); err != nil {
