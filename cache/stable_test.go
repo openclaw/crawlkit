@@ -608,7 +608,9 @@ func TestCopyStablePreservesTempDirectoryErrors(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source")
 	writeFile(t, source, "original")
-	for _, parent := range []string{filepath.Join(root, "absent"), filepath.Join(source, "child")} {
+	for _, parent := range []string{filepath.Join(root, "absent"), filepath.Join(source, "child"),
+		filepath.Join(root, "absent") + "/..",
+	} {
 		_, nativeErr := os.Stat(parent)
 		var lookup *os.PathError
 		if !errors.As(nativeErr, &lookup) {
@@ -618,6 +620,12 @@ func TestCopyStablePreservesTempDirectoryErrors(t *testing.T) {
 		cleanup()
 		if !errors.Is(err, lookup.Err) || path != "" {
 			t.Fatalf("copy with unavailable parent returned %q, %v; want %v", path, err, lookup.Err)
+		}
+		// For a missing parent MkdirTemp returns the lookup error for
+		// the original path, including any trailing parent component.
+		var pathErr *os.PathError
+		if errors.Is(nativeErr, os.ErrNotExist) && (!errors.As(err, &pathErr) || pathErr.Path != parent) {
+			t.Fatalf("lost original missing parent %q: %v", parent, err)
 		}
 		data, err := os.ReadFile(source)
 		if err != nil || string(data) != "original" {
