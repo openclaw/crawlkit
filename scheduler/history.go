@@ -161,6 +161,9 @@ func ReadHistory(path string) ([]RunRecord, error) {
 	}
 }
 
+// LastRecords returns the last record in input order for each job or job:repo
+// key. Callers that need to distinguish colons within names must group by the
+// separate Job and Repo fields.
 func LastRecords(records []RunRecord) map[string]RunRecord {
 	out := map[string]RunRecord{}
 	for _, record := range records {

@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func TestLastRecordsPreservesHistoryKeys(t *testing.T) {
+	records := []RunRecord{
+		{Job: "sync", ID: "first"},
+		{Job: "sync", Repo: "one", ID: "old"},
+		{Job: "sync", Repo: "two", ID: "distinct"},
+		{Job: "sync", Repo: "one", ID: "last"},
+	}
+	want := map[string]RunRecord{"sync": records[0], "sync:one": records[3], "sync:two": records[2]}
+	if got := LastRecords(records); !reflect.DeepEqual(got, want) {
+		t.Fatalf("last records = %#v, want %#v", got, want)
+	}
+}
+
 func TestHistoryRoundTripsLongCommandRecords(t *testing.T) {
 	for _, newline := range []bool{false, true} {
 		t.Run(map[bool]string{false: "without newline", true: "with newline"}[newline], func(t *testing.T) {
