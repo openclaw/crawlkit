@@ -628,3 +628,25 @@ func TestFinishRecordHandlesBackwardWallClock(t *testing.T) {
 		t.Fatalf("record = %+v", record)
 	}
 }
+
+func TestRunExecutesEachNormalizedRepositoryOnce(t *testing.T) {
+	paths, err := DefaultPaths(filepath.Join(t.TempDir(), "crawlctl.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.Jobs["sync"] = Job{Enabled: true, Every: "1m", Command: []string{exe, "-test.run=^$", "--", "{repo}"},
+		Repos: []string{"a/b", " a/b ", "A/b", "", "A/b"}}
+	records, err := Run(t.Context(), RunOptions{Config: cfg, Paths: paths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[0].Repo != "a/b" || records[1].Repo != "A/b" ||
+		records[0].Status != "success" || records[1].Status != "success" {
+		t.Fatalf("unexpected repository runs: %+v", records)
+	}
+}
