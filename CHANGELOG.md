@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
+
 - Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
 
 - Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.

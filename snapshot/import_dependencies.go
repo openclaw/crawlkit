@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/openclaw/crawlkit/internal/sqlident"
 )
@@ -60,9 +61,9 @@ func prepareIncrementalWork(plan ImportPlan, current map[string]TableManifest) (
 // Dependency-aware custom callbacks retain responsibility for their own writes.
 func checkIncrementalDependencies(ctx context.Context, tx *sql.Tx, work []tableImportWork, opts IncrementalImportOptions) error {
 	type target struct {
-		name         string
-		main, shadow bool
-		dependency   error
+		name                string
+		main, shadow        bool
+		trigger, foreignKey error
 	}
 	targets := make(map[string]*target)
 	var ordered []*target
@@ -88,25 +89,29 @@ func checkIncrementalDependencies(ctx context.Context, tx *sql.Tx, work []tableI
 	}
 
 	// SQLite resolves identifiers using ASCII folding even if an application
-	// installs a different NOCASE collation for text values. Read the catalog
-	// once and match its identifier fields using that same folding.
-	rows, err := tx.QueryContext(ctx, `select 'main', name, '', '' from main.sqlite_schema where type='table'
-union all select 'shadow', name, '', '' from temp.sqlite_schema where type in ('table','view')
-union all select 'foreign key', f."table", s.name, f."on_delete"
-from main.sqlite_schema as s, pragma_foreign_key_list(s.name, 'main') as f
-where s.type='table' and f."on_delete" in ('CASCADE','SET NULL','SET DEFAULT')
-union all select 'trigger', tbl_name, name, '' from main.sqlite_schema where type='trigger'
-union all select 'trigger', tbl_name, name, '' from temp.sqlite_schema where type='trigger'`)
+	// installs a different NOCASE collation for text values.
+	rows, err := tx.QueryContext(ctx, `select 'main', name, '' from main.sqlite_schema where type='table'
+union all select 'shadow', name, '' from temp.sqlite_schema where type in ('table','view')
+union all select 'trigger', tbl_name, name from main.sqlite_schema where type='trigger'
+union all select 'trigger', tbl_name, name from temp.sqlite_schema where type='trigger'`)
 	if err != nil {
 		return fmt.Errorf("inspect incremental dependencies: %w", err)
 	}
 	defer rows.Close()
+	var mainTables []string
+	var pragmaShadowed bool
 	for rows.Next() {
-		var kind, name, related, action string
-		if err := rows.Scan(&kind, &name, &related, &action); err != nil {
+		var kind, name, related string
+		if err := rows.Scan(&kind, &name, &related); err != nil {
 			return fmt.Errorf("inspect incremental dependency: %w", err)
 		}
-		t := targets[sqlident.Key(name)]
+		key := sqlident.Key(name)
+		if kind == "main" {
+			mainTables = append(mainTables, name)
+		} else if kind == "shadow" && key == "pragma_foreign_key_list" {
+			pragmaShadowed = true
+		}
+		t := targets[key]
 		if t == nil {
 			continue
 		}
@@ -115,26 +120,82 @@ union all select 'trigger', tbl_name, name, '' from temp.sqlite_schema where typ
 			t.main = true
 		case "shadow":
 			t.shadow = true
-		case "foreign key":
-			if t.dependency == nil {
-				t.dependency = fmt.Errorf("incremental table %s has unsupported ON DELETE %s dependency from %s; use dependency-aware custom callbacks", t.name, action, related)
-			}
 		case "trigger":
-			if t.dependency == nil {
-				t.dependency = fmt.Errorf("incremental table %s has unsupported trigger %s; use dependency-aware custom callbacks", t.name, related)
+			if t.trigger == nil {
+				t.trigger = fmt.Errorf("incremental table %s has unsupported trigger %s; use dependency-aware custom callbacks", t.name, related)
 			}
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("inspect incremental dependencies: %w", err)
 	}
+	record := func(parent, child, action string) {
+		t := targets[sqlident.Key(parent)]
+		if t != nil && t.foreignKey == nil {
+			t.foreignKey = fmt.Errorf("incremental table %s has unsupported ON DELETE %s dependency from %s; use dependency-aware custom callbacks", t.name, action, child)
+		}
+	}
+	if err := inspectImportForeignKeys(ctx, tx, mainTables, pragmaShadowed, record); err != nil {
+		return fmt.Errorf("inspect incremental dependencies: %w", err)
+	}
 	for _, t := range ordered {
 		if !t.main || t.shadow {
 			return fmt.Errorf("incremental table %s requires an unshadowed main-schema table or dependency-aware custom callbacks", t.name)
 		}
-		if t.dependency != nil {
-			return t.dependency
+		if t.foreignKey != nil {
+			return t.foreignKey
+		}
+		if t.trigger != nil {
+			return t.trigger
 		}
 	}
 	return nil
+}
+
+func inspectImportForeignKeys(ctx context.Context, tx *sql.Tx, mainTables []string, pragmaShadowed bool, record func(parent, child, action string)) error {
+	if pragmaShadowed {
+		for _, name := range mainTables {
+			if err := inspectTableForeignKeys(ctx, tx, name, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `select f."table", s.name, f.on_delete
+from main.sqlite_schema as s, temp.pragma_foreign_key_list(s.name, 'main') as f
+where s.type='table' and f.on_delete in ('CASCADE','SET NULL','SET DEFAULT')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var parent, child, action string
+		if err := rows.Scan(&parent, &child, &action); err != nil {
+			return err
+		}
+		record(parent, child, action)
+	}
+	return rows.Err()
+}
+
+// An ordinary PRAGMA statement also works when the application has occupied the
+// table-valued pragma's name. The table argument is a quoted SQLite string.
+func inspectTableForeignKeys(ctx context.Context, tx *sql.Tx, table string, record func(parent, child, action string)) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA main.foreign_key_list('"+strings.ReplaceAll(table, "'", "''")+"')")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var parent, action string
+		var unused any
+		if err := rows.Scan(&unused, &unused, &parent, &unused, &unused, &unused, &action, &unused); err != nil {
+			return err
+		}
+		switch action {
+		case "CASCADE", "SET NULL", "SET DEFAULT":
+			record(parent, table, action)
+		}
+	}
+	return rows.Err()
 }
