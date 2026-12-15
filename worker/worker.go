@@ -343,11 +343,36 @@ func invoke[P, R any](ctx context.Context, handler Handler[P, R], jobs []Job[P])
 	return handler(ctx, jobs)
 }
 
+// Walk in errors.As order, skipping typed-nil matches so later joined
+// failures can still supply the retry policy.
+func handlerFailure(err error) *Failure {
+	for err != nil {
+		if direct, ok := err.(*Failure); ok {
+			return direct
+		}
+		if custom, ok := err.(interface{ As(any) bool }); ok {
+			var classified *Failure
+			if custom.As(&classified) && classified != nil {
+				return classified
+			}
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, child := range joined.Unwrap() {
+				if classified := handlerFailure(child); classified != nil {
+					return classified
+				}
+			}
+			return nil
+		}
+		err = errors.Unwrap(err)
+	}
+	return nil
+}
+
 func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
-	failure := &Failure{Code: "handler_failed"}
-	var classified *Failure
-	if errors.As(cause, &classified) && classified != nil {
-		failure = classified
+	failure := handlerFailure(cause)
+	if failure == nil {
+		failure = &Failure{Code: "handler_failed"}
 	}
 	code := failure.Code
 	if strings.TrimSpace(code) == "" {
