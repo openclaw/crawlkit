@@ -2296,3 +2296,17 @@ func TestWrap(t *testing.T) {
 		t.Fatalf("wrap = %q", got)
 	}
 }
+
+func TestMachineIDTitlePreservesUTF8Boundaries(t *testing.T) {
+	for _, tc := range []struct{ id, want string }{
+		{"abc1234🦊xyz5678", "abc1234...5678"},
+		{"abcdefgh1234🦊xy", "abcdefgh...xy"},
+		{"abcd🦊1234🦊", "abcd🦊...🦊"},
+		{"abcdefgh12345678", "abcdefgh...5678"},
+	} {
+		item := (Row{ID: tc.id}).Item()
+		if !utf8.ValidString(item.Title) || item.Title != tc.want || item.Detail != tc.id {
+			t.Errorf("compacted %q to %q, detail %q; want %q and original detail", tc.id, item.Title, item.Detail, tc.want)
+		}
+	}
+}
