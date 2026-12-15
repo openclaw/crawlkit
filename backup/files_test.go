@@ -892,3 +892,43 @@ func TestPruneProtectsAttachmentsWhenFilesIsTheDataRoot(t *testing.T) {
 		t.Fatalf("restored attachment = %q, %v", got, err)
 	}
 }
+
+func TestPruneUnlinksOnlyUnusedSymlinks(t *testing.T) {
+	for _, retained := range []bool{false, true} {
+		root := t.TempDir()
+		data := filepath.Join(root, "data")
+		folder := filepath.Join(data, "folder")
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "object.age"), []byte("object"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, pair := range [][2]string{{"folder", "unused.age"}, {"cycle.age", "cycle.age"}, {"folder", "used.age"}} {
+			if err := os.Symlink(pair[0], filepath.Join(data, pair[1])); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}
+		var keep []ShardEntry
+		if retained {
+			keep = []ShardEntry{{Path: "data/used.age/object.age"}}
+		}
+		if err := RemoveStaleShards(root, keep); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"unused.age", "cycle.age"} {
+			if _, err := os.Lstat(filepath.Join(data, name)); !os.IsNotExist(err) {
+				t.Errorf("obsolete link %q survived: %v", name, err)
+			}
+		}
+		_, err := os.Lstat(filepath.Join(data, "used.age"))
+		if retained && err != nil || !retained && !os.IsNotExist(err) {
+			t.Errorf("retained = %v, directory link lookup = %v", retained, err)
+		}
+		if retained {
+			if b, err := os.ReadFile(filepath.Join(data, "used.age", "object.age")); err != nil || string(b) != "object" {
+				t.Fatalf("read retained shard: %q, %v", b, err)
+			}
+		}
+	}
+}
