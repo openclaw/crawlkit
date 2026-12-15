@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/openclaw/crawlkit/mirror"
 )
 
 func TestRestoreFileRejectsOversizedPayloadBeforeReadingItAll(t *testing.T) {
@@ -38,7 +40,7 @@ func TestRestoreFileRejectsOversizedPayloadBeforeReadingItAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := fileIndexRecord{Path: "file.bin", Size: 1, SHA256: SHA256Hex(payload)}
-	if err := restoreFile(ctx, identity, reader, root, record.Path, record); err == nil {
+	if _, err := restoreFile(ctx, identity, reader, root, record.Path, record); err == nil {
 		t.Fatal("oversized payload was accepted")
 	}
 	if consumed := len(ciphertext) - reader.Len(); consumed > len(ciphertext)/2 {
@@ -85,7 +87,7 @@ func TestRestoreFileChecksExactSizeAndAuthenticatedEOF(t *testing.T) {
 			}
 			root := t.TempDir()
 			record := fileIndexRecord{Path: "file.bin", Size: tc.size, SHA256: SHA256Hex([]byte(tc.payload))}
-			err = restoreFile(ctx, identity, bytes.NewReader(ciphertext), root, record.Path, record)
+			_, err = restoreFile(ctx, identity, bytes.NewReader(ciphertext), root, record.Path, record)
 			if (err != nil) != tc.wantError {
 				t.Fatalf("restore error = %v, want error = %v", err, tc.wantError)
 			}
@@ -470,5 +472,56 @@ func TestBackupRejectsUnrepresentableFilePaths(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Repo, "manifest.json")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected manifest after rejected writes: %v", err)
+	}
+}
+
+func TestRestoreReportsFilesPublishedBeforeFailure(t *testing.T) {
+	ctx := t.Context()
+	cfg := publicationConfig(t)
+	opts := mirror.Options{RepoPath: cfg.Repo}
+	if err := mirror.EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	var files []File
+	for _, name := range []string{"first", "second"} {
+		path := filepath.Join(source, name)
+		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, File{Path: name, Source: path})
+	}
+	manifest, err := WriteSnapshotWithFiles(ctx, cfg, nil, files, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Repo, manifest.Files[1].Shard), []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mirror.Commit(ctx, opts, "archive with one damaged file"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"local", "historical"} {
+		t.Run(mode, func(t *testing.T) {
+			target := t.TempDir()
+			if err := os.WriteFile(filepath.Join(target, "second"), []byte("previous"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			var err error
+			if mode == "local" {
+				count, err = RestoreFiles(ctx, cfg, manifest, target)
+			} else {
+				count, _, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+			}
+			if err == nil || count != 1 {
+				t.Errorf("partial restore = %d, %v; want one published file and an error", count, err)
+			}
+			for name, want := range map[string]string{"first": "first", "second": "previous"} {
+				if b, err := os.ReadFile(filepath.Join(target, name)); err != nil || string(b) != want {
+					t.Errorf("%s = %q, %v; want %q", name, b, err, want)
+				}
+			}
+		})
 	}
 }

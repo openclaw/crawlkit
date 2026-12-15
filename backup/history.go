@@ -118,7 +118,7 @@ func RestoreFilesAtUnder(ctx context.Context, cfg Config, opts mirror.Options, m
 		return readEncryptedFileBytes(ciphertext), nil
 	})
 	if err != nil {
-		return 0, "", err
+		return count, "", err
 	}
 	return count, commit, nil
 }

@@ -66,7 +66,9 @@ limited to paths owned by the previous manifest. Before publication fails, newly
 created unpublished objects are removed. If cleanup fails after publication, the
 returned manifest is the committed one and the error says cleanup failed. Each
 restored file is verified before replacing that destination file; restoring a
-whole directory is not an all-files transaction. Historical reads resolve one
+whole directory is not an all-files transaction. On error the restore count includes
+every destination already replaced, including a replacement followed by a directory
+sync error. Historical reads resolve one
 Git commit and require every loaded object to come from that commit.
 
 Applications own supported-reader coordination, key custody and backup,

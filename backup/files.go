@@ -330,25 +330,29 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 			return 0, err
 		}
 	}
+	published := 0
 	for index, entry := range manifest.Files {
 		if err := ctx.Err(); err != nil {
-			return 0, err
+			return published, err
 		}
 		record := records[index]
 		ciphertext, err := load(entry.Shard)
 		if err != nil {
-			return 0, err
+			return published, err
 		}
-		err = restoreFile(ctx, identity, ciphertextForIdentity(identity, ciphertext, entry.Bytes), targetRoot, record.Path, record)
+		replaced, err := restoreFile(ctx, identity, ciphertextForIdentity(identity, ciphertext, entry.Bytes), targetRoot, record.Path, record)
 		closeErr := ciphertext.Close()
+		if replaced {
+			published++
+		}
 		if err != nil {
-			return 0, err
+			return published, err
 		}
 		if closeErr != nil {
-			return 0, closeErr
+			return published, closeErr
 		}
 	}
-	return len(manifest.Files), nil
+	return published, nil
 }
 
 func readFileIndex(identity age.Identity, manifest Manifest, load encryptedFileLoader) ([]fileIndexRecord, error) {
@@ -435,29 +439,29 @@ func decryptFilePayload(identity age.Identity, ciphertext io.Reader) ([]byte, er
 	return plaintext, nil
 }
 
-func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, targetRoot, logical string, record fileIndexRecord) error {
+func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, targetRoot, logical string, record fileIndexRecord) (bool, error) {
 	decrypted, err := age.Decrypt(ciphertext, identity)
 	if err != nil {
-		return err
+		return false, err
 	}
 	gz, err := gzip.NewReader(decrypted)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer gz.Close()
 	target, err := safeRestoreTarget(targetRoot, logical)
 	if err != nil {
-		return err
+		return false, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return err
+		return false, err
 	}
 	hasher := sha256.New()
 	size, err := copyContext(ctx, io.MultiWriter(tmp, hasher), io.LimitReader(gz, record.Size))
@@ -471,35 +475,35 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	}
 	if err != nil {
 		_ = tmp.Close()
-		return err
+		return false, err
 	}
 	if err := gz.Close(); err != nil {
 		_ = tmp.Close()
-		return err
+		return false, err
 	}
 	if strictHybridIdentity(identity) {
 		if _, err := copyContext(ctx, io.Discard, decrypted); err != nil {
 			_ = tmp.Close()
-			return err
+			return false, err
 		}
 	}
 	if size != record.Size || hex.EncodeToString(hasher.Sum(nil)) != record.SHA256 {
 		_ = tmp.Close()
-		return fmt.Errorf("backup file verification failed for %s", logical)
+		return false, fmt.Errorf("backup file verification failed for %s", logical)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return err
+		return false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return false, err
 	}
 	// os.Rename replaces regular files, including via MoveFileEx with
 	// MOVEFILE_REPLACE_EXISTING on Windows, without first hiding the old file.
 	if err := os.Rename(tmpPath, target); err != nil {
-		return err
+		return false, err
 	}
-	return syncDir(filepath.Dir(target))
+	return true, syncDir(filepath.Dir(target))
 }
 
 func encryptFileTempProfile(ctx context.Context, source File, expected os.FileInfo, repo string, recipientStrings []string, profile CryptoProfile) (string, string, int64, int64, error) {
