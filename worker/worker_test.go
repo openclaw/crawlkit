@@ -784,3 +784,39 @@ func TestJoinedTypedNilPreservesLaterFailure(t *testing.T) {
 		t.Fatalf("lost joined permanent classification: %+v", s)
 	}
 }
+
+type slowReleaseQueue struct {
+	scopeQueue
+	started time.Time
+	calls   int
+}
+
+func (q *slowReleaseQueue) Release(ctx context.Context, _ Job[string], _ time.Time) (bool, error) {
+	q.calls++
+	if q.calls == 1 {
+		q.started = time.Now()
+		q.cancel()
+	}
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func TestCancellationInsideFailedClaimReleaseSharesDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		q := &slowReleaseQueue{scopeQueue: scopeQueue{cancel: cancel}}
+		opts := fastOpts()
+		opts.BatchSize, opts.Concurrency = 2, 1
+		r, err := New[string, string](q, upper, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if elapsed := time.Since(q.started); elapsed != opts.StoreTimeout || q.calls != 1 {
+			t.Fatalf("cleanup took %s across %d releases, want one %s budget", elapsed, q.calls, opts.StoreTimeout)
+		}
+	})
+}
