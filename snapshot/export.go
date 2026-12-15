@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -163,7 +162,7 @@ func removeEmptySnapshotDir(root *os.Root, dir string) {
 }
 
 func publishSnapshotManifest(ctx context.Context, root *os.Root, manifest Manifest, generation string) error {
-	data, err := json.MarshalIndent(manifest, "", "  ")
+	data, err := marshalManifest(manifest)
 	if err != nil {
 		return err
 	}

@@ -67,3 +67,30 @@ func TestWriteManifestFailedPublicationCleansTemporaryFile(t *testing.T) {
 		t.Fatalf("publication left temporary files: %v, %v", entries, err)
 	}
 }
+
+func TestWriteManifestRefusesLossyText(t *testing.T) {
+	root := t.TempDir()
+	previous := Manifest{Version: 1, Files: map[string]string{"�": "literal replacement character"}}
+	if err := WriteManifest(root, previous); err != nil {
+		t.Fatal(err)
+	}
+	bad := string([]byte{0xff})
+	for label, manifest := range map[string]Manifest{
+		"file key":     {Files: map[string]string{bad: "first", "�": "second"}},
+		"file value":   {Files: map[string]string{"shard": bad}},
+		"table name":   {Tables: []TableManifest{{Name: bad}}},
+		"column":       {Tables: []TableManifest{{Columns: []string{bad}}}},
+		"shard path":   {Tables: []TableManifest{{FileManifests: []FileManifest{{Path: bad}}}}},
+		"sidecar name": {Sidecars: []Sidecar{{Name: bad}}},
+	} {
+		t.Run(label, func(t *testing.T) {
+			if err := WriteManifest(root, manifest); err == nil {
+				t.Fatal("manifest with unrepresentable text was published")
+			}
+			got, err := ReadManifest(root)
+			if err != nil || !reflect.DeepEqual(got, previous) {
+				t.Fatalf("previous manifest = %+v, %v", got, err)
+			}
+		})
+	}
+}
