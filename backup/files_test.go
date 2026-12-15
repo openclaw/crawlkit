@@ -619,3 +619,41 @@ func TestRestoreDirectoryAllowsHardLinkedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreDirectoryRefreshesRenamedEntries(t *testing.T) {
+	root := t.TempDir()
+	old := filepath.Join(root, "Photo")
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := newRestoreDirectory(root)
+	if _, err := d.target("Photo"); err != nil {
+		t.Fatal(err)
+	}
+	lower := filepath.Join(root, "photo")
+	if _, err := os.Stat(lower); os.IsNotExist(err) {
+		t.Skip("case-sensitive filesystem")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old, lower); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.target("Photo"); err == nil {
+		t.Fatal("cached spelling allowed an alias after a rename")
+	}
+}
+
+func TestRestoreDirectoryCanCreateWithoutListingParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory permissions")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	if _, err := newRestoreDirectory(root).target("fresh/item"); err != nil {
+		t.Fatal(err)
+	}
+}

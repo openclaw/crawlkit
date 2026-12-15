@@ -68,7 +68,9 @@ returned manifest is the committed one and the error says cleanup failed. Each
 restored file is verified before replacing that destination file; restoring a
 whole directory is not an all-files transaction. On error the restore count includes
 every destination already replaced, including a replacement followed by a directory
-sync error. Historical reads resolve one
+sync error. Restore into a destination whose names and directories are under the
+caller’s control throughout the operation. Name checks and replacement are distinct
+filesystem operations. Historical reads resolve one
 Git commit and require every loaded object to come from that commit.
 
 Applications own supported-reader coordination, key custody and backup,
