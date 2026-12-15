@@ -655,6 +655,23 @@ func TestPullCurrentRejectsDeletedTrackedBranch(t *testing.T) {
 	}
 }
 
+func TestMirrorRecognizesOnlyTheExactOriginName(t *testing.T) {
+	opts := Options{RepoPath: t.TempDir()}
+	ctx := t.Context()
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, opts.RepoPath, "git", "remote", "add", "other\u00a0origin", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := Fetch(ctx, opts); err != nil {
+		t.Fatalf("fetch without origin: %v", err)
+	}
+	if err := SyncForWrite(ctx, opts); err != nil {
+		t.Fatalf("sync without origin: %v", err)
+	}
+}
+
 func TestTagsAtPreservesRefNames(t *testing.T) {
 	ctx := t.Context()
 	opts := Options{RepoPath: t.TempDir()}

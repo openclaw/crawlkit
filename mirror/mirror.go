@@ -168,12 +168,17 @@ func SyncCurrentForWrite(ctx context.Context, opts Options) error {
 	return syncBranchForWrite(ctx, opts)
 }
 
+// Git ref and remote names may contain Unicode whitespace. Only split record terminators.
+func gitNames(out string) []string {
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
+}
+
 func syncBranchForWrite(ctx context.Context, opts Options) error {
 	remotes, err := output(ctx, opts.RepoPath, opts.Git, "remote")
 	if err != nil {
 		return fmt.Errorf("list git remotes: %w", err)
 	}
-	if !slices.Contains(strings.Fields(remotes), "origin") {
+	if !slices.Contains(gitNames(remotes), "origin") {
 		return nil
 	}
 	if err := run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "--tags", "origin"); err != nil {

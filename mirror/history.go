@@ -27,7 +27,7 @@ func Fetch(ctx context.Context, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("list git remotes: %w", err)
 	}
-	if !slices.Contains(strings.Fields(remotes), "origin") {
+	if !slices.Contains(gitNames(remotes), "origin") {
 		return nil
 	}
 	return run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "--tags", "origin")
@@ -98,8 +98,7 @@ func tagsAtCommit(ctx context.Context, opts Options, commit string) ([]string, e
 	if err != nil {
 		return nil, fmt.Errorf("list tags at %s: %w\n%s", ShortRef(commit), err, strings.TrimSpace(out))
 	}
-	// Git ref names may contain Unicode whitespace. Only split record terminators.
-	tags := strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
+	tags := gitNames(out)
 	sort.Strings(tags)
 	return tags, nil
 }
