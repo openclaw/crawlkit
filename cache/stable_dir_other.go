@@ -20,7 +20,7 @@ func makeStableDir(parent string) (string, error) {
 		_ = os.Remove(dir)
 		return "", err
 	}
-	resolved, err := pathjoin.ResolveDir(dir)
+	resolved, err := pathjoin.AbsoluteDir(dir)
 	if err != nil {
 		_ = os.Remove(dir)
 		return "", err

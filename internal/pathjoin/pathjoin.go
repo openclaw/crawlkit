@@ -26,6 +26,16 @@ func ResolveDir(dir string) (string, error) {
 	return dir, nil
 }
 
+// AbsoluteDir keeps an existing directory usable after the caller changes
+// working directory. Resolve parent components before Abs cleans the path.
+func AbsoluteDir(dir string) (string, error) {
+	resolved, err := ResolveDir(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(resolved)
+}
+
 // Under joins relative child names. On POSIX, the filesystem must resolve
 // symlinks in the directory before traversing any following ".." component.
 // Callers validate child names according to their own path policy.

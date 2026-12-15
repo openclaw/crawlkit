@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep stable cache copy paths and their cleanup usable after the caller changes working directory.
+
 - Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
 
 - Preserve owner access to stable cache copies when the process umask masks owner permissions.
