@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Mouse events on those lines leave the active pane and selection unchanged.
+- Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Floating menus stay within the resized content area. Mouse events on those lines leave the active pane and selection unchanged.
 
 - Reject backup names and manifest fields that JSON would change during encoding, preserving existing archives on invalid UTF-8 input.
 

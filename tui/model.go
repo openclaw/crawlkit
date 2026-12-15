@@ -165,6 +165,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = max(typed.Width, 40)
 		m.height = max(typed.Height, 1)
+		if m.menuOpen && m.menuFloating {
+			m.fitFloatingMenu(m.menuRect.x, m.menuRect.y)
+		}
 		m.ensureVisible()
 	case wheelScrollMsg:
 		if typed.seq != m.wheelSeq {

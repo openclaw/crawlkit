@@ -17,13 +17,14 @@ func (m model) View() string {
 	}
 	lines := []string{m.renderHeader(width)}
 	if height > 3 {
-		lines = append(lines, fitBlock(m.renderBody(m.layout()), width, height-3))
+		body := fitBlock(m.renderBody(m.layout()), width, height-3)
+		if m.menuOpen && m.menuFloating {
+			body = m.renderFloatingMenu(body)
+		}
+		lines = append(lines, body)
 	}
 	lines = append(lines, m.renderFooter(width))
 	view := lipgloss.JoinVertical(lipgloss.Left, lines...)
-	if m.menuOpen && m.menuFloating {
-		view = m.renderFloatingMenu(view)
-	}
 	return fitBlock(view, width, height)
 }
 

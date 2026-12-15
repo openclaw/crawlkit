@@ -415,6 +415,34 @@ func TestMultilineHeaderAndStatusFitOneRow(t *testing.T) {
 	}
 }
 
+func TestFloatingMenuStaysInsideResizedBody(t *testing.T) {
+	m := newModel(Options{Title: "archive", Items: []Item{{Title: "fixture"}}})
+	m.status = "ready to browse"
+	m.openActionMenu()
+	m.placeFloatingMenu(0, 6)
+	for _, height := range []int{8, 4, 3, 2, 1, 30} {
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+		m = updated.(model)
+		if !m.menuOpen || !m.menuFloating {
+			t.Fatal("resize closed the menu")
+		}
+		lines := strings.Split(stripANSI(m.View()), "\n")
+		if len(lines) != height || !strings.Contains(lines[0], "archive") {
+			t.Fatalf("height %d: header lost", height)
+		}
+		footer := strings.Split(stripANSI(m.renderFooter(80)), "\n")
+		if height >= 2 && lines[max(1, height-2)] != footer[0] {
+			t.Fatalf("height %d: popup covered status", height)
+		}
+		if height >= 3 && lines[height-1] != footer[1] {
+			t.Fatalf("height %d: popup covered controls", height)
+		}
+		if m.menuRect.h > max(0, height-3) || m.menuRect.h > 0 && (m.menuRect.y < 1 || m.menuRect.y+m.menuRect.h > height-2) {
+			t.Fatalf("height %d: popup outside body: %#v", height, m.menuRect)
+		}
+	}
+}
+
 func TestCompactWidthKeepsUsefulColumns(t *testing.T) {
 	group := itemGroup{Kind: "channel", Count: 18, Latest: "2026-05-02T12:00:00Z", Title: "github-secure-session-4"}
 	for _, width := range []int{38, 46, 56, 100} {

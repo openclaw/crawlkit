@@ -604,25 +604,31 @@ func actionMenuTitle(context paneFocus) string {
 	}
 }
 
-func (m model) renderFloatingMenu(view string) string {
+func (m model) renderFloatingMenu(body string) string {
 	if m.menuRect.w <= 0 || m.menuRect.h <= 0 {
-		return view
+		return body
 	}
 	lines := m.menuLines(max(1, m.menuRect.w-2))
 	if len(lines) > max(0, m.menuRect.h-2) {
 		lines = lines[:max(0, m.menuRect.h-2)]
 	}
 	box := floatingMenuStyle(m.menuRect.w, m.menuRect.h, actionMenuColors(m.menuContext)).Render(strings.Join(lines, "\n"))
-	return overlayBlock(view, box, m.menuRect.x, m.menuRect.y, m.width)
+	box = fitBlock(box, m.menuRect.w, m.menuRect.h)
+	return overlayBlock(body, box, m.menuRect.x, m.menuRect.y-1, m.width)
 }
 
 func (m *model) placeFloatingMenu(x, y int) {
 	if !m.menuOpen {
 		return
 	}
+	m.menuFloating = true
+	m.fitFloatingMenu(x+1, y)
+}
+
+func (m *model) fitFloatingMenu(x, y int) {
 	maxWidth := max(24, m.width-2)
 	width := clampInt(m.preferredMenuWidth(), 34, min(58, maxWidth))
-	availableHeight := max(1, m.height-3)
+	availableHeight := max(0, m.height-3)
 	visibleRows := min(max(1, len(m.menuItems)), 12)
 	height := min(visibleRows+7, availableHeight)
 	if height < min(8, availableHeight) {
@@ -631,9 +637,8 @@ func (m *model) placeFloatingMenu(x, y int) {
 	maxX := max(0, m.width-width)
 	minY := 1
 	maxY := max(minY, m.height-2-height)
-	m.menuFloating = true
 	m.menuRect = rect{
-		x: clampInt(x+1, 0, maxX),
+		x: clampInt(x, 0, maxX),
 		y: clampInt(y, minY, maxY),
 		w: width,
 		h: height,
