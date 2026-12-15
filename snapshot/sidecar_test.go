@@ -346,3 +346,29 @@ func TestSyncSidecarTreeRejectsOverlappingDirectorySpellings(t *testing.T) {
 		})
 	}
 }
+
+func TestSidecarOverlapStopsAtCommonAncestor(t *testing.T) {
+	volume := t.TempDir()
+	common := filepath.Join(volume, "work")
+	left := filepath.Join(common, "source")
+	right := filepath.Join(common, "scratch", "pack")
+	for _, dir := range []string{left, right} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// On a network share the caller may be able to query both application
+	// directories and their common parent, but not the share root.
+	stat := func(path string) (os.FileInfo, error) {
+		if path == volume {
+			return nil, os.ErrPermission
+		}
+		return os.Stat(path)
+	}
+	for _, pair := range [][2]string{{left, right}, {right, left}} {
+		got, err := pathsOverlap(pair[0], pair[1], stat)
+		if err != nil || got {
+			t.Fatalf("disjoint trees: overlap = %v, error = %v", got, err)
+		}
+	}
+}
