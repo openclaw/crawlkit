@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
+
 - Preserve the directories selected by sidecar SourceDir and RootDir when an absolute or relative path traverses a symlink before a parent component.
 
 - Use the selected POSIX pack directory for snapshot manifests, shards and the persistent writer lock when a symlink precedes a parent component.

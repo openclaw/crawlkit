@@ -310,6 +310,21 @@ func TestSyncSidecarTreeCopiesFingerprintsAndPrunes(t *testing.T) {
 	}
 }
 
+func TestImportPlanReportsFirstRemovedTable(t *testing.T) {
+	current := Manifest{Version: 1, Tables: []TableManifest{{Name: "kept"}}}
+	for _, removed := range [][2]string{{"alpha", "zeta"}, {"zeta", "alpha"}} {
+		previous := Manifest{Version: 1, Tables: []TableManifest{{Name: "kept"}, {Name: removed[0]}, {Name: removed[1]}}}
+		for _, planImport := range []func(Manifest, Manifest) ImportPlan{PlanIncrementalImport, PlanMergeImport} {
+			for range 32 {
+				plan := planImport(previous, current)
+				if !plan.Full || plan.Reason != "table removed: "+removed[0] {
+					t.Fatalf("previous tables %v: got %+v", previous.Tables, plan)
+				}
+			}
+		}
+	}
+}
+
 func TestPlanIncrementalImportDetectsTailFiles(t *testing.T) {
 	previous := Manifest{
 		Version: 1,
