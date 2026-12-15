@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
+
 - Report errors reading the selected branch's tracking configuration during mirror pull and preserve exact remote names.
 
 - Preserve local commits when Git branch lookup fails during mirror pull.

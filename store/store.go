@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/openclaw/crawlkit/internal/sqlident"
 
@@ -325,6 +326,9 @@ func QuoteIdent(name string) string {
 func validatePath(path string) error {
 	if path == "" {
 		return errors.New("sqlite path is required")
+	}
+	if strings.IndexByte(path, 0) >= 0 {
+		return fmt.Errorf("sqlite path contains a NUL byte: %w", syscall.EINVAL)
 	}
 	if runtime.GOOS == "windows" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		for _, component := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {

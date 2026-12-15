@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -256,6 +257,26 @@ func TestReadOnlyRejectsWrites(t *testing.T) {
 	defer ro.Close()
 	if _, err := ro.DB().ExecContext(ctx, `insert into things(id) values('x')`); err == nil {
 		t.Fatal("expected readonly write to fail")
+	}
+}
+
+func TestExplicitFileURIRejectsLiteralNULBeforeOpening(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const uri = "file:prefix\x00ignored?cache=private"
+	for _, open := range []func() (*Store, error){
+		func() (*Store, error) { return Open(t.Context(), Options{Path: uri}) },
+		func() (*Store, error) { return OpenReadOnly(t.Context(), uri) },
+	} {
+		st, err := open()
+		if st != nil {
+			st.Close()
+		}
+		if !errors.Is(err, syscall.EINVAL) {
+			t.Errorf("invalid SQLite URI error = %v, want EINVAL", err)
+		}
+	}
+	if _, err := os.Stat("prefix"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected truncated filename: %v", err)
 	}
 }
 
