@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	_ "modernc.org/sqlite"
 	"path/filepath"
 	"strings"
@@ -819,4 +820,29 @@ func TestCancellationInsideFailedClaimReleaseSharesDeadline(t *testing.T) {
 			t.Fatalf("cleanup took %s across %d releases, want one %s budget", elapsed, q.calls, opts.StoreTimeout)
 		}
 	})
+}
+
+func TestRetryAttemptThresholdDoesNotOverflow(t *testing.T) {
+	for _, attempts := range []int{math.MaxInt - 1, math.MaxInt} {
+		q := newQueue(t)
+		q.put(t, "a", "1", "input", Fresh)
+		if _, err := q.db.Exec("update tasks set attempts=?", attempts); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		jobs, err := q.Claim(t.Context(), ClaimRequest{Class: Fresh, Limit: 1, Now: now, LeaseUntil: now.Add(time.Minute)})
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("claim %+v: %v", jobs, err)
+		}
+		opts := fastOpts()
+		opts.MaxAttempts = math.MaxInt
+		r, err := New[string, string](q, upper, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.fail(t.Context(), jobs, errors.New("retryable"))
+		if s := r.Status(); s.Failed != 1 || s.Retried != 0 || q.count("failed") != 1 {
+			t.Errorf("attempts %d: %+v", attempts, s)
+		}
+	}
 }
