@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Capture SQLite bundles whose member names fit the filesystem but leave no room for a staging suffix.
+
 - Distinguish folded spellings of independent SQLite directory links on APFS.
 
 - Preserve directory links used by SQLite captures when the linked directory restricts metadata access.

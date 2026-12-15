@@ -3,11 +3,13 @@ package cache
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -571,4 +573,49 @@ func TestSQLiteBundlePromotesRequestedMainSpelling(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(s.Path) {
 		t.Fatalf("returned %q, directory contains %v, %v", s.Path, entries, err)
 	}
+}
+
+func TestSnapshotSQLiteStagesLongBundleNames(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "source.db")
+	dest := t.TempDir()
+	name := strings.Repeat("x", 249)
+	target := filepath.Join(dest, name)
+	suffixes := []string{"", "-wal", "-shm"}
+	for _, suffix := range suffixes {
+		writeFile(t, source+suffix, "captured"+suffix)
+	}
+	// Measure the native final-name budget using the longest requested member.
+	probe := target + "-wal"
+	probeErr := os.WriteFile(probe, nil, 0o600)
+	if probeErr == nil {
+		if err := os.Remove(probe); err != nil {
+			t.Fatal(err)
+		}
+	} else if !errors.Is(probeErr, syscall.ENAMETOOLONG) &&
+		!(runtime.GOOS == "windows" && (errors.Is(probeErr, syscall.Errno(206)) || errors.Is(probeErr, syscall.Errno(123)))) {
+		t.Fatalf("probe final name: %v", probeErr)
+	}
+	snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dest, Name: name})
+	if probeErr != nil {
+		if !errors.Is(err, errors.Unwrap(probeErr)) || snap.Path != "" {
+			t.Fatalf("capture = %q, %v; final name returned %v", snap.Path, err, probeErr)
+		}
+		assertEmptyDir(t, dest)
+		return
+	}
+	if err != nil || snap.Path != target || len(snap.Files) != len(suffixes) {
+		t.Fatalf("capture = %+v, %v", snap, err)
+	}
+	for i, suffix := range suffixes {
+		if snap.Files[i] != target+suffix {
+			t.Fatalf("returned member %d = %q", i, snap.Files[i])
+		}
+		if data, err := os.ReadFile(snap.Files[i]); err != nil || string(data) != "captured"+suffix {
+			t.Fatalf("reopen %q: %q, %v", suffix, data, err)
+		}
+		if err := os.Remove(snap.Files[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertEmptyDir(t, dest)
 }
