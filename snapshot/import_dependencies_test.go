@@ -4,8 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
+
+	"modernc.org/sqlite"
 )
 
 func dependencyFixture(t *testing.T, action string, exportedChild bool) (*sql.DB, IncrementalImportOptions) {
@@ -211,4 +215,51 @@ func TestIncrementalLegacyFileStillNeedsSafeImporter(t *testing.T) {
 		t.Fatal("legacy singular file can still execute a generic replacement")
 	}
 	assertDependencyRows(t, db, 2, "first")
+}
+
+// Collations registered with the driver apply to every subsequent connection
+// in a process. Run this application's settings in a dedicated test process.
+func TestIncrementalCatalogWithApplicationCollation(t *testing.T) {
+	if os.Getenv("CRAWLKIT_SNAPSHOT_COLLATION_FIXTURE") != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestIncrementalCatalogWithApplicationCollation$")
+		cmd.Env = append(os.Environ(), "CRAWLKIT_SNAPSHOT_COLLATION_FIXTURE=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return
+	}
+	if err := sqlite.RegisterCollationUtf8("NOCASE", strings.Compare); err != nil {
+		t.Fatal(err)
+	}
+	root, current := integritySnapshot(t, []map[string]any{{"id": "a", "body": "stored"}})
+	db := exportTestDB(t, "create table THINGS(id text primary key, body text)")
+	if err := runIntegrityImport(t, "merge", current, ImportOptions{DB: db, RootDir: root}); err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	if err := db.QueryRow("select body from THINGS where id='a'").Scan(&body); err != nil || body != "stored" {
+		t.Fatalf("body = %q: %v", body, err)
+	}
+	// All three catalog relationships use the same identifier comparison.
+	for _, tc := range []struct{ name, ddl, want string }{
+		{"foreign key", "create table child(parent text references THINGS(id) on delete cascade)", "ON DELETE CASCADE"},
+		{"trigger", "create trigger audit after insert on THINGS begin select 1; end", "unsupported trigger"},
+		{"temporary table", "create temp table THINGS(id text)", "unshadowed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx, err := db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.ExecContext(t.Context(), tc.ddl); err != nil {
+				t.Fatal(err)
+			}
+			work := []tableImportWork{{table: current.Tables[0], mode: TableImportReplace}}
+			err = checkIncrementalDependencies(t.Context(), tx, work, IncrementalImportOptions{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("catalog check = %v, want %q", err, tc.want)
+			}
+		})
+	}
 }
