@@ -45,4 +45,13 @@ func TestDirectorySelection(t *testing.T) {
 	if _, err := ResolveDir(ordinary + "/.."); !os.IsNotExist(err) {
 		t.Fatalf("missing ancestor: %v", err)
 	}
+	if err := os.Chmod(child, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(child, 0o700) })
+	if _, err := os.Stat(selected); os.IsPermission(err) {
+		if _, err := ResolveDir(selected); !os.IsPermission(err) {
+			t.Fatalf("directory lookup: %v", err)
+		}
+	}
 }

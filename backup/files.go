@@ -128,15 +128,20 @@ func fileTreeRoot(root string) (string, error) {
 	if !pathjoin.HasPOSIXParent(root) {
 		return filepath.Clean(root), nil
 	}
+	// A trailing slash or dot requires a directory. Preserve lookup errors
+	// before stripping either, and still permit creation of a missing leaf.
+	if _, err := os.Stat(root); err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
 	root = strings.TrimRight(root, "/")
 	for strings.HasSuffix(root, "/.") {
 		root = strings.TrimRight(strings.TrimSuffix(root, "/."), "/")
 	}
 	dir, leaf := filepath.Split(root)
 	if leaf == ".." {
-		return filepath.EvalSymlinks(root)
+		return pathjoin.ResolveDir(root)
 	}
-	parent, err := filepath.EvalSymlinks(dir)
+	parent, err := pathjoin.ResolveDir(dir)
 	if err != nil {
 		return "", err
 	}

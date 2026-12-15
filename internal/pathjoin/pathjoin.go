@@ -2,6 +2,7 @@
 package pathjoin
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -15,6 +16,11 @@ func HasPOSIXParent(dir string) bool {
 // children lexically. Preserve the spelling of ordinary directories.
 func ResolveDir(dir string) (string, error) {
 	if HasPOSIXParent(dir) {
+		// EvalSymlinks can simplify ".." after inspecting its predecessor.
+		// Have the kernel traverse the literal path with the caller's permissions.
+		if _, err := os.Stat(dir); err != nil {
+			return "", err
+		}
 		return filepath.EvalSymlinks(dir)
 	}
 	return dir, nil

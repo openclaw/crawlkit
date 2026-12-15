@@ -52,6 +52,28 @@ func TestCollectFilesUsesSelectedSourceDirectory(t *testing.T) {
 			t.Fatalf("collect %q: %+v, %v", root, files, err)
 		}
 	}
+	if _, err := CollectFiles(t.Context(), "link/../media/sample/.", "assets"); err == nil {
+		t.Fatal("accepted a directory-only spelling of a regular file")
+	}
+	if err := os.Chmod("physical/child", 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod("physical/child", 0o700) })
+	if _, err := os.Stat("link/../media"); os.IsPermission(err) {
+		if _, err := CollectFiles(t.Context(), "link/../media", "assets"); !os.IsPermission(err) {
+			t.Fatalf("collect from an inaccessible root: %v", err)
+		}
+		if err := RemoveStaleShards("link/../media", nil); !os.IsPermission(err) {
+			t.Fatalf("prune inaccessible archive: %v", err)
+		}
+		dir := newRestoreDirectory("link/../missing")
+		if _, err := dir.target("sample"); !os.IsPermission(err) {
+			t.Fatalf("prepare inaccessible restore root: %v", err)
+		}
+		if _, err := os.Stat("physical/missing"); !os.IsNotExist(err) {
+			t.Fatalf("unexpected restore root: %v", err)
+		}
+	}
 }
 
 func TestRestoreFilesUsesSelectedDestinationDirectory(t *testing.T) {
