@@ -14,7 +14,7 @@ import (
 func TestInvalidWindowsSidecarNameNeedsVolumeEvidence(t *testing.T) {
 	dir := t.TempDir()
 	testfs.DenyListing(t, dir)
-	h, err := pathjoin.OpenMetadata(dir)
+	h, err := pathjoin.OpenMetadata(dir, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		t.Fatal(err)
 	}

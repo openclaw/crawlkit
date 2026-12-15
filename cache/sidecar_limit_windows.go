@@ -18,7 +18,7 @@ func exceedsSidecarComponentLimit(path string, err error) bool {
 	if err != nil {
 		return false
 	}
-	dir, err := pathjoin.OpenMetadata(filepath.Dir(path))
+	dir, err := pathjoin.OpenMetadata(filepath.Dir(path), windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		return false
 	}

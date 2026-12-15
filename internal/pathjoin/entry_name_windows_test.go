@@ -18,7 +18,7 @@ func TestStoredEntryNameWindows(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h, err := OpenMetadata(dir)
+	h, err := OpenMetadata(dir, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 // physicalDBPath follows junctions as well as symlinks. Both the existing
 // prefix and the final database are passed as absolute paths.
 func physicalDBPath(path string) (string, error) {
-	h, err := pathjoin.OpenMetadata(path)
+	h, err := pathjoin.OpenMetadata(path, 0)
 	if err != nil {
 		return "", &os.PathError{Op: "open sqlite path", Path: path, Err: err}
 	}

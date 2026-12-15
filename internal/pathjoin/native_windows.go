@@ -26,11 +26,11 @@ func WindowsPath(path string) (*uint16, error) {
 
 // OpenMetadata follows reparse points without requesting directory listing
 // or file contents, and permits concurrent opens, renames and deletes.
-func OpenMetadata(path string) (windows.Handle, error) {
+func OpenMetadata(path string, access uint32) (windows.Handle, error) {
 	p, err := WindowsPath(path)
 	if err != nil {
 		return windows.InvalidHandle, err
 	}
-	return windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+	return windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 }
