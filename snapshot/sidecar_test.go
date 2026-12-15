@@ -374,3 +374,34 @@ func TestSidecarOverlapStopsAtCommonAncestor(t *testing.T) {
 		}
 	}
 }
+
+func TestSidecarOverlapWithInaccessibleAncestor(t *testing.T) {
+	base := t.TempDir()
+	share := filepath.Join(base, "network", "share")
+	local := filepath.Join(base, "local")
+	remoteSource := filepath.Join(share, "source")
+	for _, dir := range []string{remoteSource, local} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, alias := range []bool{false, true} {
+		stat := func(path string) (os.FileInfo, error) {
+			switch path {
+			case share:
+				return nil, os.ErrPermission
+			case filepath.Join(local, "source"):
+				if alias {
+					return os.Stat(remoteSource)
+				}
+			}
+			return os.Stat(path)
+		}
+		for _, pair := range [][2]string{{remoteSource, local}, {local, remoteSource}} {
+			got, err := pathsOverlap(pair[0], pair[1], stat)
+			if err != nil || got != alias {
+				t.Fatalf("alias = %v: overlap = %v, error = %v", alias, got, err)
+			}
+		}
+	}
+}
