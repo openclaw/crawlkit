@@ -20,8 +20,8 @@ type ollamaEmbedRequest struct {
 }
 
 type ollamaEmbedResponse struct {
-	Model      string                    `json:"model"`
-	Embeddings embeddingArray[[]float32] `json:"embeddings"`
+	Model      responseField[string]                    `json:"model"`
+	Embeddings responseField[embeddingArray[[]float32]] `json:"embeddings"`
 }
 
 func newOllamaProvider(settings providerSettings) Provider {
@@ -46,20 +46,21 @@ func (p *ollamaProvider) Embed(ctx context.Context, inputs []string) (EmbeddingB
 	if err := postJSON(ctx, p.client, p.baseURL+"/api/embed", "", p.userAgent, payload, &response); err != nil {
 		return EmbeddingBatch{}, err
 	}
-	if len(response.Embeddings) != len(inputs) {
-		return EmbeddingBatch{}, fmt.Errorf("ollama embedding response returned %d vectors for %d inputs", len(response.Embeddings), len(inputs))
+	vectors := response.Embeddings.value
+	if len(vectors) != len(inputs) {
+		return EmbeddingBatch{}, fmt.Errorf("ollama embedding response returned %d vectors for %d inputs", len(vectors), len(inputs))
 	}
-	dimensions, err := inferDimensions(response.Embeddings)
+	dimensions, err := inferDimensions(vectors)
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
-	vectors64, err := convertVectors[float64](response.Embeddings)
+	vectors64, err := convertVectors[float64](vectors)
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
-	model := response.Model
+	model := response.Model.value
 	if model == "" {
 		model = p.model
 	}
-	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: response.Embeddings, Vectors64: vectors64}, nil
+	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: vectors, Vectors64: vectors64}, nil
 }

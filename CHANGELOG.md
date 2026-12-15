@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
+
 - Reject extra documents and malformed trailing data in embedding responses, preserve response-body read failures, and scan trailing whitespace in one pass.
 
 - Report an embedding conversion error when a finite response coordinate overflows the binary32 vector representation.

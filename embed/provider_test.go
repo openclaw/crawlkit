@@ -179,10 +179,7 @@ func TestOpenAICompatibleProviderSupportsDimensionsAndRawAPIKey(t *testing.T) {
 			return
 		}
 		gotDimensions = req.Dimensions
-		_ = json.NewEncoder(w).Encode(openAIEmbeddingResponse{
-			Model: "model",
-			Data:  []openAIEmbeddingItem{{Embedding: []float64{0.1, 0.2}}},
-		})
+		_, _ = io.WriteString(w, `{"model":"model","data":[{"embedding":[0.1,0.2]}]}`)
 	}))
 	defer server.Close()
 
@@ -600,5 +597,20 @@ func TestEmbeddingFinalReadError(t *testing.T) {
 	_, err = provider.Embed(t.Context(), []string{"one"})
 	if !errors.Is(err, want) {
 		t.Fatalf("expected final body error, got %v", err)
+	}
+}
+
+func TestEmbeddingResponseRejectsRepeatedFields(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{ProviderOpenAICompatible, `{"data":[{"embedding":[1]}],"DATA":[{"index":0}]}`},
+		{ProviderOpenAICompatible, `{"model":"one","MODEL":"two","data":[{"embedding":[1]}]}`},
+		{ProviderOpenAICompatible, `{"data":[{"index":null,"Index":0,"embedding":[1]}]}`},
+		{ProviderOpenAICompatible, `{"data":[{"embedding":[1],"Embedding":[2]}]}`},
+		{ProviderOllama, `{"embeddings":[[1]],"Embeddings":[[2]]}`},
+		{ProviderOllama, `{"model":"","model":"other","embeddings":[[1]]}`},
+	} {
+		if _, err := embedFixtureReply(t, tc.name, tc.body); err == nil {
+			t.Errorf("%s accepted repeated fields in %s", tc.name, tc.body)
+		}
 	}
 }
