@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.
+
 - Preserve the record directory when the reserved attachment directory links to one of its ancestors.
 
 - Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.

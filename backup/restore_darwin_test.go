@@ -2,9 +2,13 @@ package backup
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestRestoreExistingDirectoryWithoutListingOnDarwin(t *testing.T) {
@@ -108,6 +112,61 @@ func TestRestoreChecksSpellingWithinSelectedRoot(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(base, "a")); !os.IsNotExist(err) {
 			t.Fatalf("profile %q lexical destination: %v", profile, err)
+		}
+	}
+}
+
+func TestPruneDistinguishesHardLinkedSymlinkSpellings(t *testing.T) {
+	for _, folder := range []bool{false, true} {
+		for _, kept := range []string{"Keep.age", "Remove.age"} {
+			t.Run(fmt.Sprintf("directory=%v/keep=%s", folder, kept), func(t *testing.T) {
+				repo := t.TempDir()
+				data := filepath.Join(repo, "data")
+				if err := os.Mkdir(data, 0700); err != nil {
+					t.Fatal(err)
+				}
+				target := filepath.Join(data, "target")
+				if folder {
+					if err := os.Mkdir(target, 0700); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(target, []byte("retain"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				first := filepath.Join(data, "Keep.age")
+				if err := os.Symlink("target", first); err != nil {
+					t.Fatal(err)
+				}
+				if err := unix.Linkat(unix.AT_FDCWD, first, unix.AT_FDCWD, filepath.Join(data, "Remove.age"), 0); err != nil {
+					t.Fatal(err)
+				}
+				selected := kept
+				if _, err := os.Lstat(filepath.Join(data, strings.ToLower(kept))); err == nil {
+					selected = strings.ToLower(kept)
+				} else if !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				if err := RemoveStaleShards(repo, []ShardEntry{{Path: "data/" + selected}}); err != nil {
+					t.Fatal(err)
+				}
+				for _, leaf := range []string{"Keep.age", "Remove.age"} {
+					link, err := os.Readlink(filepath.Join(data, leaf))
+					if leaf == kept {
+						if err != nil || link != "target" {
+							t.Fatalf("retained name %s = %q, %v", leaf, link, err)
+						}
+					} else if !os.IsNotExist(err) {
+						t.Fatalf("obsolete name %s = %q, %v", leaf, link, err)
+					}
+				}
+				if _, err := os.Stat(target); err != nil {
+					t.Fatal(err)
+				}
+				entries, err := os.ReadDir(data)
+				if err != nil || len(entries) != 2 {
+					t.Fatalf("remaining entries = %v, %v", entries, err)
+				}
+			})
 		}
 	}
 }
