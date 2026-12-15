@@ -12,12 +12,12 @@ import (
 
 // A main file must not be installed over (or removed as) a sidecar of
 // the other bundle. Reserve even absent input sidecars for their database.
-func checkSQLiteBundleNames(source, destination, name string) error {
+func checkSQLiteBundleNames(source, destination, name, stage string) error {
 	parent, leaf := filepath.Split(source)
 	if leaf != name+"-wal" && leaf != name+"-shm" && name != leaf+"-wal" && name != leaf+"-shm" {
 		return nil
 	}
-	same, err := sameSQLiteDir(parent, destination)
+	same, err := sqliteParentContainsStage(parent, destination, stage)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func sqliteParentContainsStage(parent, destination, stage string) (bool, error) 
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	if !errors.Is(err, os.ErrPermission) {
+	if stage == "" || !errors.Is(err, os.ErrPermission) {
 		return same, err
 	}
 	child, err := os.Lstat(pathjoin.Under(parent, filepath.Base(stage)))
@@ -137,7 +137,7 @@ func sameSQLiteDir(a, b string) (bool, error) {
 	return os.SameFile(left, right), nil
 }
 
-func checkSQLiteSourceEntries(source, destination, target string, inputs map[string]os.FileInfo) error {
+func checkSQLiteSourceEntries(source, destination, target, stage string, inputs map[string]os.FileInfo) error {
 	for _, role := range []string{"", "-wal", "-shm"} {
 		path := target + role
 		entry, err := os.Lstat(path)
@@ -152,7 +152,7 @@ func checkSQLiteSourceEntries(source, destination, target string, inputs map[str
 			}
 		}
 		if object.IsDir() && entry.Mode()&os.ModeSymlink != 0 {
-			if err := checkSQLiteDirectoryLink(path, entry, source, source+"-wal", source+"-shm", destination); err != nil {
+			if err := checkSQLiteDirectoryLink(path, stage, entry, source, source+"-wal", source+"-shm", destination); err != nil {
 				return err
 			}
 			continue
@@ -162,7 +162,7 @@ func checkSQLiteSourceEntries(source, destination, target string, inputs map[str
 			if input == role || info == nil || !os.SameFile(info, object) {
 				continue
 			}
-			uses, err := sqliteSourceUsesEntry(source+input, path, entry)
+			uses, err := sqliteSourceUsesEntry(source+input, path, stage, entry)
 			if err != nil {
 				return err
 			}
@@ -177,7 +177,7 @@ func checkSQLiteSourceEntries(source, destination, target string, inputs map[str
 // Replacing an old link to a directory must leave the caller's source and
 // destination usable. Inspect literal prefixes (including those before "..")
 // and the targets of links encountered along each path.
-func checkSQLiteDirectoryLink(target string, entry os.FileInfo, paths ...string) error {
+func checkSQLiteDirectoryLink(target, stage string, entry os.FileInfo, paths ...string) error {
 	seen := make(map[string]bool)
 	for len(paths) > 0 {
 		last := len(paths) - 1
@@ -211,7 +211,7 @@ func checkSQLiteDirectoryLink(target string, entry os.FileInfo, paths ...string)
 			continue
 		}
 		if os.SameFile(info, entry) {
-			same, err := sameSQLiteEntry(path, target)
+			same, err := sameSQLiteEntry(path, target, stage)
 			if err != nil {
 				return err
 			}
@@ -230,14 +230,14 @@ func checkSQLiteDirectoryLink(target string, entry os.FileInfo, paths ...string)
 
 // Only inspect the source link chain when the destination already selects
 // the captured inode. Distinct hard links may be replaced independently.
-func sqliteSourceUsesEntry(source, target string, entry os.FileInfo) (bool, error) {
+func sqliteSourceUsesEntry(source, target, stage string, entry os.FileInfo) (bool, error) {
 	for links := 0; links <= 255; links++ {
 		info, err := os.Lstat(source)
 		if err != nil {
 			return false, err
 		}
 		if os.SameFile(info, entry) {
-			return sameSQLiteEntry(source, target)
+			return sameSQLiteEntry(source, target, stage)
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			return false, nil
@@ -250,10 +250,10 @@ func sqliteSourceUsesEntry(source, target string, entry os.FileInfo) (bool, erro
 	return false, fmt.Errorf("too many sqlite snapshot source links at %q", source)
 }
 
-func sameSQLiteEntry(a, b string) (bool, error) {
+func sameSQLiteEntry(a, b, stage string) (bool, error) {
 	ad, an := filepath.Split(a)
 	bd, bn := filepath.Split(b)
-	same, err := sameSQLiteDir(ad, bd)
+	same, err := sqliteParentContainsStage(ad, bd, stage)
 	if err != nil || !same {
 		return false, err
 	}

@@ -89,8 +89,9 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
 	}
-	if err := checkSQLiteBundleNames(source, destination, name); err != nil {
-		return SQLiteSnapshot{}, err
+	nameErr := checkSQLiteBundleNames(source, destination, name, "")
+	if nameErr != nil && !errors.Is(nameErr, os.ErrPermission) {
+		return SQLiteSnapshot{}, nameErr
 	}
 	stage, err := os.MkdirTemp(destination, ".sqlite-snapshot-")
 	if err != nil {
@@ -104,6 +105,13 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 			}
 		}
 	}()
+	// If parent metadata was denied, the newly created stage can now
+	// distinguish the two directory entries without listing either parent.
+	if nameErr != nil {
+		if err := checkSQLiteBundleNames(source, destination, name, stage); err != nil {
+			return SQLiteSnapshot{}, err
+		}
+	}
 	for _, dir := range []string{"next", "previous"} {
 		if err := os.Mkdir(pathjoin.Under(stage, dir), 0o700); err != nil {
 			return SQLiteSnapshot{}, err
@@ -132,7 +140,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	if err := checkSQLiteAbsentSidecars(source, result.Path, stagedPath, stage, inputs); err != nil {
 		return SQLiteSnapshot{}, err
 	}
-	if err := checkSQLiteSourceEntries(source, opts.DestinationDir, result.Path, inputs); err != nil {
+	if err := checkSQLiteSourceEntries(source, opts.DestinationDir, result.Path, stage, inputs); err != nil {
 		return SQLiteSnapshot{}, err
 	}
 	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, copiedSuffixes)

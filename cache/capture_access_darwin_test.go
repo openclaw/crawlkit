@@ -77,6 +77,24 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 		if _, err := os.Stat(dangling + "-wal"); !os.IsNotExist(err) {
 			t.Fatalf("absent endpoint became readable: %v", err)
 		}
+		sourceFile := filepath.Join(guarded, "direct")
+		before, err := os.Stat(sourceFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"direct-wal", "hardlink.db"} {
+			snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: sourceFile, DestinationDir: other, Name: name})
+			if err != nil {
+				t.Errorf("independent entry %q: %v", name, err)
+				continue
+			}
+			if data, err := os.ReadFile(snap.Path); err != nil || string(data) != "independent" {
+				t.Fatalf("capture %q: %q, %v", name, data, err)
+			}
+		}
+		if after, err := os.Stat(sourceFile); err != nil || !os.SameFile(before, after) {
+			t.Fatalf("replaced independent input: %v", err)
+		}
 		return
 	}
 
@@ -107,6 +125,15 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("missing", filepath.Join(guarded, "copy.db")); err != nil {
+		t.Fatal(err)
+	}
+	direct := filepath.Join(guarded, "direct")
+	writeFile(t, direct, "independent")
+	other := filepath.Join(base, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(direct, filepath.Join(other, "hardlink.db-wal")); err != nil {
 		t.Fatal(err)
 	}
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-metadata (literal %q))", guarded)
