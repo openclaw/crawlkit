@@ -514,13 +514,23 @@ func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
 				t.Skip("process can enumerate the mode-0300 directory")
 			}
 			s, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "db"})
-			// Cleanup may require listing the parent to remove the stage.
-			if s.Path != target || (err != nil && !strings.Contains(err.Error(), "committed")) {
+			if s.Path != target || err != nil {
 				t.Fatalf("replacement returned %+v, %v", s, err)
 			}
 			data, err := os.ReadFile(target)
 			if err != nil || string(data) != "new" {
 				t.Fatalf("previous main still installed: %q, %v", data, err)
+			}
+			// A failed second capture also releases its stage without reading dir.
+			if _, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "db", MaxFileBytes: 1}); err == nil {
+				t.Fatal("capture exceeded its byte limit")
+			}
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != len(s.Files) {
+				t.Fatalf("unexpected destination entries after cleanup: %v, %v", entries, err)
 			}
 		})
 	}

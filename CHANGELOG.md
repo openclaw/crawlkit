@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy.
+
 - Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
 
 - Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
