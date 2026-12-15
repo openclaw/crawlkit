@@ -25,6 +25,11 @@ func physicalDBPath(path string) (string, error) {
 		}
 		if n < uint32(len(buf)) {
 			final := windows.UTF16ToString(buf[:n])
+			// Returning an ordinary DOS path re-enables Win32 normalization.
+			// Validate the target spelling as well as the caller's spelling.
+			if err := validatePath(final); err != nil {
+				return "", err
+			}
 			if share, ok := strings.CutPrefix(final, `\\?\UNC\`); ok {
 				return `\\` + share, nil
 			}
