@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
+
 - Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.
 
 - Accept finite SQLite bundle metadata arrays built from overlapping Go slices.

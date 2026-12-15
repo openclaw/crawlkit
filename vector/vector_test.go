@@ -132,3 +132,26 @@ func TestRankingPutsNaNAfterOrderedScores(t *testing.T) {
 		t.Fatalf("fused order = %+v", fused)
 	}
 }
+
+func TestCosineEndpointsAcrossFloat32Scales(t *testing.T) {
+	exponents := []int{-149, -126, -41, 0, 43, 125}
+	scaled := func(exponent int, sign float32) []float32 {
+		unit := sign * float32(math.Ldexp(1, exponent))
+		v := make([]float32, 64)
+		for i := range v {
+			v[i] = float32(i%4-2) * unit
+		}
+		return v
+	}
+	for _, qexp := range exponents {
+		query := scaled(qexp, 1)
+		for _, cexp := range exponents {
+			for _, sign := range []float32{-1, 1} {
+				score, err := CosineSimilarity(query, Norm(query), scaled(cexp, sign))
+				if err != nil || score != float64(sign) {
+					t.Fatalf("scale %d to %d, sign %v: score %v, error %v", qexp, cexp, sign, score, err)
+				}
+			}
+		}
+	}
+}
