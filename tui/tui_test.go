@@ -364,6 +364,23 @@ func TestResizeKeepsStatusAndControlsVisible(t *testing.T) {
 	}
 }
 
+func TestFooterMouseEventsLeaveArchivePanesAlone(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 12}, {Width: 140, Height: 30}} {
+		m := newModel(Options{Items: []Item{{Title: "fixture"}}})
+		resized, _ := m.Update(size)
+		m = resized.(model)
+		for _, y := range []int{size.Height - 2, size.Height - 1} {
+			for _, button := range []tea.MouseButton{tea.MouseButtonLeft, tea.MouseButtonRight, tea.MouseButtonWheelDown} {
+				updated, cmd := m.Update(tea.MouseMsg{X: 3, Y: y, Button: button, Action: tea.MouseActionPress})
+				got := updated.(model)
+				if cmd != nil || got.focus != m.focus || got.selected != m.selected || got.menuOpen {
+					t.Fatalf("%dx%d footer y=%d button=%v changed the archive pane", size.Width, size.Height, y, button)
+				}
+			}
+		}
+	}
+}
+
 func TestCompactWidthKeepsUsefulColumns(t *testing.T) {
 	group := itemGroup{Kind: "channel", Count: 18, Latest: "2026-05-02T12:00:00Z", Title: "github-secure-session-4"}
 	for _, width := range []int{38, 46, 56, 100} {
