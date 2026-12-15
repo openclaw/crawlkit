@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Cleanup still removes obsolete hard-link names.
+- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases. Cleanup still removes obsolete hard-link names.
 
 - Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
 

@@ -645,30 +645,31 @@ func RemoveStaleShards(repo string, shards []ShardEntry) error {
 	return removeStaleShards(context.Background(), repo, shards)
 }
 
-func removePreviousBackupFiles(ctx context.Context, repo string, previous, current Manifest) error {
-	paths := func(manifest Manifest) (map[string]bool, error) {
-		out := make(map[string]bool, len(manifest.Shards)+len(manifest.Files))
-		for _, shard := range manifest.Shards {
-			target, err := ResolveShardPath(repo, shard.Path)
-			if err != nil {
-				return nil, err
-			}
-			out[target] = true
+func backupObjectPaths(repo string, manifest Manifest) (map[string]bool, error) {
+	out := make(map[string]bool, len(manifest.Shards)+len(manifest.Files))
+	for _, shard := range manifest.Shards {
+		target, err := ResolveShardPath(repo, shard.Path)
+		if err != nil {
+			return nil, err
 		}
-		for _, file := range manifest.Files {
-			target, err := ResolveShardPath(repo, file.Shard)
-			if err != nil {
-				return nil, err
-			}
-			out[target] = true
-		}
-		return out, nil
+		out[target] = true
 	}
-	keep, err := paths(current)
+	for _, file := range manifest.Files {
+		target, err := ResolveShardPath(repo, file.Shard)
+		if err != nil {
+			return nil, err
+		}
+		out[target] = true
+	}
+	return out, nil
+}
+
+func removePreviousBackupFiles(ctx context.Context, repo string, previous, current Manifest) error {
+	keep, err := backupObjectPaths(repo, current)
 	if err != nil {
 		return err
 	}
-	prior, err := paths(previous)
+	prior, err := backupObjectPaths(repo, previous)
 	if err != nil {
 		return err
 	}
@@ -711,39 +712,53 @@ func removeStaleBackupFiles(ctx context.Context, repo string, shards []ShardEntr
 	if err != nil {
 		return err
 	}
-	keep := map[string]struct{}{}
-	for _, shard := range shards {
-		keep[filepath.Clean(filepath.Join(repo, filepath.FromSlash(shard.Path)))] = struct{}{}
-	}
-	for _, file := range files {
-		keep[filepath.Clean(filepath.Join(repo, filepath.FromSlash(file.Shard)))] = struct{}{}
+	keep, err := backupObjectPaths(repo, Manifest{Shards: shards, Files: files})
+	if err != nil {
+		return err
 	}
 	root := filepath.Join(repo, "data")
-	filesRoot := filepath.Join(root, "files")
-	if _, err := os.Stat(root); os.IsNotExist(err) {
-		return nil
+	if _, err := os.Stat(root); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var reserved os.FileInfo
+	if !manageFiles {
+		reserved, err = os.Stat(filepath.Join(root, "files"))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	var stale []string
 	if err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		if err != nil || d == nil || d.IsDir() {
+		if err != nil {
 			return err
 		}
-		if !strings.HasSuffix(path, ".age") {
+		if d.IsDir() {
+			if reserved != nil && path != root {
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				if os.SameFile(reserved, info) {
+					return filepath.SkipDir
+				}
+			}
 			return nil
 		}
-		clean := filepath.Clean(path)
-		if !manageFiles && (clean == filesRoot || strings.HasPrefix(clean, filesRoot+string(filepath.Separator))) {
-			return nil
+		if strings.HasSuffix(path, ".age") && !keep[path] {
+			stale = append(stale, path)
 		}
-		if _, ok := keep[clean]; ok {
-			return nil
-		}
-		stale = append(stale, clean)
 		return nil
 	}); err != nil {
+		return err
+	}
+	stale, err = unretainedBackupPaths(ctx, keep, stale)
+	if err != nil {
 		return err
 	}
 	for _, path := range stale {
