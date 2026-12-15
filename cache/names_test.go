@@ -76,3 +76,44 @@ func TestSnapshotFileRejectsNonBasenames(t *testing.T) {
 		})
 	}
 }
+
+func cacheDirectoryThroughParent(t *testing.T) (spelled, selected, neighbor string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX parent component after a symlink")
+	}
+	root := t.TempDir()
+	selected = filepath.Join(root, "physical", "cache")
+	neighbor = filepath.Join(root, "cache")
+	child := filepath.Join(root, "physical", "child")
+	for _, path := range []string{child, selected, neighbor} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	return link + "/../cache", selected, neighbor
+}
+
+func TestSnapshotFileUsesSelectedDirectory(t *testing.T) {
+	spelled, selected, neighbor := cacheDirectoryThroughParent(t)
+	source := filepath.Join(t.TempDir(), "input")
+	writeFile(t, source, "captured")
+	snap, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: spelled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(selected, filepath.Base(snap.Path))
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("snapshot missing from selected directory: %v", err)
+	}
+	reported, err := os.Stat(snap.Path)
+	if err != nil || !os.SameFile(info, reported) {
+		t.Fatalf("returned path does not identify the capture: %v", err)
+	}
+	assertEmptyDir(t, neighbor)
+}

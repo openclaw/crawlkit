@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep file captures in the selected cache directory when its POSIX path traverses a symlink before a parent component.
+
 - Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
 
 - Leave a missing config directory untouched when its TOML values cannot be encoded.
