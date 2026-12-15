@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
+
 - Leave a missing config directory untouched when its TOML values cannot be encoded.
 
 - Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
