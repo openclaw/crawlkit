@@ -78,11 +78,13 @@ func DefaultPaths(configPath string) (Paths, error) {
 	}, nil
 }
 
+const defaultRunnerEvery = "10m"
+
 func DefaultConfig() Config {
 	return Config{
 		Version: ConfigVersion,
 		Runner: RunnerConfig{
-			Every:       "10m",
+			Every:       defaultRunnerEvery,
 			MaxLogBytes: 10 * 1024 * 1024,
 		},
 		Jobs: map[string]Job{},
@@ -131,7 +133,7 @@ func ApplyDefaults(cfg *Config) {
 		cfg.Version = ConfigVersion
 	}
 	if strings.TrimSpace(cfg.Runner.Every) == "" {
-		cfg.Runner.Every = "10m"
+		cfg.Runner.Every = defaultRunnerEvery
 	}
 	if cfg.Runner.MaxLogBytes == 0 {
 		cfg.Runner.MaxLogBytes = 10 * 1024 * 1024

@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -70,6 +71,14 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 			continue
 		}
 		expanded, err := expandJob(name, job)
+		var every time.Duration
+		if err == nil && len(opts.Names) == 0 {
+			value := cmp.Or(strings.TrimSpace(job.Every), strings.TrimSpace(opts.Config.Runner.Every), defaultRunnerEvery)
+			every, err = ParseEvery(value)
+			if err != nil {
+				err = fmt.Errorf("%s has invalid interval %q: %w", name, value, err)
+			}
+		}
 		if err != nil {
 			record := failedRecord(now, name, nil, "", opts.Paths.LogDir, err)
 			records = append(records, record)
@@ -80,7 +89,7 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 		}
 		for _, item := range expanded {
 			lastRun, ok := last[jobKey{name, item.repo}]
-			if len(opts.Names) == 0 && !jobDue(now(), job, lastRun, ok) {
+			if len(opts.Names) == 0 && !jobDue(now(), every, lastRun, ok) {
 				continue
 			}
 			record := runCommand(ctx, now, opts.Paths.LogDir, name, item.repo, item.command, job.WorkDir, job.Env, opts.Config.Runner.MaxLogBytes)
@@ -98,12 +107,8 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 	return records, historyErr
 }
 
-func jobDue(now time.Time, job Job, last RunRecord, ok bool) bool {
+func jobDue(now time.Time, every time.Duration, last RunRecord, ok bool) bool {
 	if !ok || last.Status != "success" {
-		return true
-	}
-	every, err := ParseEvery(job.Every)
-	if err != nil {
 		return true
 	}
 	finished, err := time.Parse(time.RFC3339, last.FinishedAt)

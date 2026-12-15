@@ -650,3 +650,41 @@ func TestRunExecutesEachNormalizedRepositoryOnce(t *testing.T) {
 		t.Fatalf("unexpected repository runs: %+v", records)
 	}
 }
+
+func TestRunValidatesAutomaticIntervals(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, jobEvery, runnerEvery string
+		named, success              bool
+	}{
+		{"sub-minute", "30s", "10m", false, false},
+		{"bad inherited interval", " ", "typo", false, false},
+		{"named override", "typo", "10m", true, true},
+		{"job overrides runner", "1m", "typo", false, true},
+		{"default interval", "", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths, err := DefaultPaths(filepath.Join(t.TempDir(), "crawlctl.toml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := DefaultConfig()
+			cfg.Runner.Every = tc.runnerEvery
+			cfg.Jobs["job"] = Job{Enabled: !tc.named, Every: tc.jobEvery, Command: []string{exe, "-test.run=^$"}}
+			opts := RunOptions{Config: cfg, Paths: paths}
+			if tc.named {
+				opts.Names = []string{"job"}
+			}
+			records, err := Run(t.Context(), opts)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records = %+v, error = %v", records, err)
+			}
+			if (records[0].Status == "success") != tc.success || (!tc.success && !strings.Contains(records[0].Error, "interval")) {
+				t.Fatalf("unexpected record %+v", records[0])
+			}
+		})
+	}
+}

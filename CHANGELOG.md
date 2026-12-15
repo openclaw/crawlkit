@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record a job failure for an invalid automatic interval before executing its command. Explicit named runs still bypass scheduling.
+
 - Run each distinct repository once per scheduled job, preserving its first configured position.
 
 - Preserve scheduler finish-time precision so automatic jobs wait their full interval. Use elapsed time for reported durations when the system clock changes.
