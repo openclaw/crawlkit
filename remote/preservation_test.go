@@ -431,3 +431,43 @@ func TestDownloadPreservationPropagatesTailError(t *testing.T) {
 		t.Fatalf("download = %q, %v", out.String(), err)
 	}
 }
+
+type chunkTail struct {
+	n   int
+	err error
+}
+
+func (r chunkTail) Read(p []byte) (int, error) {
+	if r.n > 0 {
+		p[0] = 'x'
+	}
+	return r.n, r.err
+}
+
+func TestPreservationChunkEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		tail     io.Reader
+		cause    error
+		trailing bool
+	}{
+		{"empty", strings.NewReader(""), nil, false},
+		{"byte and EOF", chunkTail{1, io.EOF}, nil, true},
+		{"byte and error", chunkTail{1, context.Canceled}, context.Canceled, true},
+		{"error", iotest.ErrReader(context.DeadlineExceeded), context.DeadlineExceeded, false},
+		{"no progress", chunkTail{}, io.ErrNoProgress, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyChunkEnd(t.Context(), tc.tail)
+			if tc.cause == nil && !tc.trailing {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || (tc.cause != nil && !errors.Is(err, tc.cause)) || (tc.trailing && !strings.Contains(err.Error(), "trailing")) {
+				t.Errorf("unexpected tail error: %v", err)
+			}
+		})
+	}
+}

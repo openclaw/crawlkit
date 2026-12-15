@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -483,14 +482,7 @@ func (c *Client) DownloadPreservationFile(ctx context.Context, app, archive, dig
 		part := sha256.New()
 		n, err := copyWithContext(ctx, io.MultiWriter(dst, whole, part), io.LimitReader(resp.Body, chunk.Size))
 		if err == nil {
-			_, tailErr := bufio.NewReaderSize(resp.Body, 1).ReadByte()
-			switch tailErr {
-			case nil:
-				err = errors.New("preservation chunk has trailing bytes")
-			case io.EOF:
-			default:
-				err = fmt.Errorf("read preservation chunk tail: %w", tailErr)
-			}
+			err = verifyChunkEnd(ctx, resp.Body)
 		}
 		_ = resp.Body.Close()
 		if err != nil {
@@ -504,4 +496,28 @@ func (c *Client) DownloadPreservationFile(ctx context.Context, app, archive, dig
 		return fmt.Errorf("preservation file %d digest mismatch", fileIndex)
 	}
 	return nil
+}
+
+// An io.Reader may return data and an error together or temporarily return neither.
+func verifyChunkEnd(ctx context.Context, r io.Reader) error {
+	var extra [1]byte
+	for range 100 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := r.Read(extra[:])
+		if n != 0 {
+			if err != nil && err != io.EOF {
+				return fmt.Errorf("preservation chunk has trailing bytes: %w", err)
+			}
+			return errors.New("preservation chunk has trailing bytes")
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read preservation chunk tail: %w", err)
+		}
+	}
+	return io.ErrNoProgress
 }
