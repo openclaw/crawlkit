@@ -757,26 +757,7 @@ exec git "$@"
 	}
 	marker := filepath.Join(dir, "started")
 	t.Setenv("REF_LOOKUP_STARTED", marker)
-	lookup, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- SyncCurrentForWrite(lookup, local) }()
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("sync ended before checking the tracking ref: %v", err)
-		case <-lookup.Done():
-			t.Fatal("timed out waiting for tracking ref lookup")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Errorf("cancelled tracking ref lookup = %v", err)
-	}
+	checkLookupCancellation(t, marker, func(ctx context.Context) error { return SyncCurrentForWrite(ctx, local) })
 	local.Git = "git"
 	local.Branch = "unpublished"
 	t.Setenv("GIT_TRACE", "1")
@@ -788,9 +769,27 @@ exec git "$@"
 			t.Errorf("%s = %s, %v; want %s", ref, got, err, want)
 		}
 	}
+	if err := run(ctx, seed.RepoPath, "git", "push", "origin", "main:refs/heads/release"); err != nil {
+		t.Fatal(err)
+	}
+	linked := Options{RepoPath: filepath.Join(dir, "linked"), Branch: "release/topic"}
+	if err := run(ctx, local.RepoPath, "git", "worktree", "add", "-b", linked.Branch, linked.RepoPath, "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncForWrite(ctx, linked); err != nil {
+		t.Fatalf("local branch beneath a remote ref name: %v", err)
+	}
+	if err := SyncCurrentForWrite(ctx, linked); err != nil {
+		t.Fatalf("linked current branch beneath a remote ref name: %v", err)
+	}
+	if got, err := ResolveCommit(ctx, linked, "HEAD"); err != nil || got != old {
+		t.Errorf("linked HEAD = %q, %v; want %q", got, err, old)
+	}
+
 }
 
 func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
+	t.Setenv("GIT_DEFAULT_REF_FORMAT", "files")
 	ctx := t.Context()
 	opts := normalize(Options{RepoPath: t.TempDir(), Branch: "main"})
 	if err := EnsureRepo(ctx, opts); err != nil {
@@ -798,6 +797,12 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 	}
 	writeTestCommit(t, ctx, opts, "one", "one", "first")
 	if err := run(ctx, opts.RepoPath, opts.Git, "pack-refs", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, opts.RepoPath, opts.Git, "branch", "release", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, opts.RepoPath, opts.Git, "symbolic-ref", "refs/heads/dangling", "refs/heads/nonexistent"); err != nil {
 		t.Fatal(err)
 	}
 	broken := filepath.Join(opts.RepoPath, ".git", "refs", "heads", "broken")
@@ -830,6 +835,8 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 				{"refs/heads/main", true, false},
 				{"refs/heads/missing", false, false},
 				{"refs/heads/broken", false, true},
+				{"refs/heads/dangling", false, true},
+				{"refs/heads/release/topic", false, false},
 			} {
 				got, err := probe(ctx, opts, tc.ref)
 				if got != tc.want || (err != nil) != tc.wantErr {
@@ -837,6 +844,63 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLegacyRefLookupPreservesCancellation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git wrapper")
+	}
+	for _, stage := range []string{"check-ref-format", "rev-parse"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx := t.Context()
+			dir := t.TempDir()
+			opts := normalize(Options{RepoPath: filepath.Join(dir, "repo")})
+			if err := EnsureRepo(ctx, opts); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(dir, "started")
+			t.Setenv("REF_PROBE_MARKER", marker)
+			t.Setenv("REF_PROBE_STAGE", stage)
+			opts.Git = filepath.Join(dir, "probe")
+			if err := os.WriteFile(opts.Git, []byte(`#!/bin/sh
+if [ "$1" = "$REF_PROBE_STAGE" ]; then
+	: > "$REF_PROBE_MARKER"
+	exec sleep 30
+fi
+exec git "$@"
+`), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			checkLookupCancellation(t, marker, func(ctx context.Context) error {
+				_, err := legacyRefExists(ctx, opts, "refs/heads/unused")
+				return err
+			})
+		})
+	}
+}
+
+func checkLookupCancellation(t *testing.T, marker string, probe func(context.Context) error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- probe(ctx) }()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("operation ended before lookup: %v", err)
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for lookup")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled lookup = %v", err)
 	}
 }
 
