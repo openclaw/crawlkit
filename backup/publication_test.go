@@ -594,3 +594,73 @@ func TestCleanupRemovesOnlyObsoleteHardLink(t *testing.T) {
 		t.Fatalf("obsolete hard link: %v", err)
 	}
 }
+
+func TestReuseClaimsEachDirectoryEntryOnce(t *testing.T) {
+	for _, mode := range []string{"alternate case", "directory symlink", "hard links"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := publicationConfig(t)
+			a := Shard{Table: "items", Path: "data/Stored/Items.age", Rows: []string{"one"}}
+			prior, err := WriteSnapshot(t.Context(), cfg, []Shard{a}, Manifest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := a
+			folder := "other"
+			if mode == "alternate case" {
+				folder = "stored"
+			}
+			b.Path = strings.Replace(a.Path, "/Stored/", "/"+folder+"/", 1)
+			old := prior.Shards[0]
+			alias := old
+			alias.Path = strings.Replace(old.Path, "/Stored/", "/"+folder+"/", 1)
+			altDir := filepath.Join(cfg.Repo, "data", folder)
+			switch mode {
+			case "alternate case":
+				if _, err := os.Stat(filepath.Join(cfg.Repo, alias.Path)); os.IsNotExist(err) {
+					t.Skip("volume distinguishes the fixture spellings")
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			case "directory symlink":
+				if err := os.Symlink("Stored", altDir); err != nil {
+					t.Skipf("directory symlinks unavailable: %v", err)
+				}
+			case "hard links":
+				if err := os.Mkdir(altDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Link(filepath.Join(cfg.Repo, old.Path), filepath.Join(cfg.Repo, alias.Path)); err != nil {
+					t.Skipf("hard links unavailable: %v", err)
+				}
+			}
+			prior.Shards = append(prior.Shards, alias)
+			bad := Shard{Table: "bad", Path: "data/bad.age", Rows: make(chan int)}
+			if _, err := WriteSnapshot(t.Context(), cfg, []Shard{a, b, bad}, prior); err == nil {
+				t.Fatal("accepted unencodable rows")
+			}
+			if _, err := ReadSnapshot(cfg, prior); err != nil {
+				t.Fatalf("rollback removed a reused object: %v", err)
+			}
+			got, err := WriteSnapshot(t.Context(), cfg, []Shard{a, b}, prior)
+			if err != nil || len(got.Shards) != 2 {
+				t.Fatalf("refresh: %+v, %v", got, err)
+			}
+			reused := 0
+			for _, e := range got.Shards {
+				if e.Path == old.Path || e.Path == alias.Path {
+					reused++
+				}
+			}
+			want := 1
+			if mode == "hard links" {
+				want = 2
+			}
+			if reused != want {
+				t.Errorf("reused %d spellings, want %d", reused, want)
+			}
+			if rows, err := ReadSnapshot(cfg, got); err != nil || len(rows) != 2 {
+				t.Fatalf("read returned %d rows: %v", len(rows), err)
+			}
+		})
+	}
+}

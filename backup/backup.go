@@ -132,7 +132,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	var written []*ShardEntry
 	recordShard := func(entry *ShardEntry) {
 		written = append(written, entry)
-		if pool.assigned[entry.Path] == nil {
+		if pool.assigned[pool.names[entry.Path]] == nil {
 			recordCreated(entry.Path)
 		}
 	}

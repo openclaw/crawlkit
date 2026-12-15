@@ -15,13 +15,52 @@ type shardCheck struct {
 
 // Verification failures apply to one expected payload in the locked refresh.
 type shardReuse struct {
+	names    map[string]string
+	groups   map[entryHint][]reuseObject
 	assigned map[string]*shardAssignment
 	rejected map[shardCheck]bool
 	verify   func(context.Context, Config, shardCheck) (int64, bool, error)
 }
 
 func newShardReuse() *shardReuse {
-	return &shardReuse{assigned: map[string]*shardAssignment{}, rejected: map[shardCheck]bool{}, verify: verifyShard}
+	return &shardReuse{names: map[string]string{}, groups: map[entryHint][]reuseObject{}, assigned: map[string]*shardAssignment{}, rejected: map[shardCheck]bool{}, verify: verifyShard}
+}
+
+type reuseObject struct {
+	entry backupEntry
+	key   string
+}
+
+// The allocator claims directory entries. Keep the candidate's spelling for
+// the manifest, including when several paths resolve to the same entry.
+func (r *shardReuse) objectKey(cfg Config, path string) (string, error) {
+	if key, known := r.names[path]; known {
+		return key, nil
+	}
+	target, err := ResolveShardPath(cfg.Repo, path)
+	if err != nil {
+		return "", err
+	}
+	key := path
+	if info, err := os.Lstat(target); err == nil {
+		entry := backupEntry{target, info}
+		bucket := hint(info)
+		for _, other := range r.groups[bucket] {
+			same, err := sameBackupEntry(entry, other.entry)
+			if err != nil {
+				return "", err
+			}
+			if same {
+				key = other.key
+				break
+			}
+		}
+		if key == path {
+			r.groups[bucket] = append(r.groups[bucket], reuseObject{entry, path})
+		}
+	}
+	r.names[path] = key
+	return key, nil
 }
 
 func verifyShard(ctx context.Context, cfg Config, check shardCheck) (int64, bool, error) {
@@ -38,15 +77,17 @@ func verifyShard(ctx context.Context, cfg Config, check shardCheck) (int64, bool
 
 func (r *shardReuse) check(ctx context.Context, cfg Config, key shardCheck) (int64, bool, error) {
 	// The current holder already verified these bytes under the writer lock.
-	if owner := r.assigned[key.path]; owner != nil && owner.request.hash == key.hash && owner.request.plainBytes == key.plainBytes {
+	object := key
+	object.path = r.names[key.path]
+	if owner := r.assigned[object.path]; owner != nil && owner.request.hash == key.hash && owner.request.plainBytes == key.plainBytes {
 		return owner.entry.Bytes, true, nil
 	}
-	if r.rejected[key] {
+	if r.rejected[object] {
 		return 0, false, nil
 	}
 	size, ok, err := r.verify(ctx, cfg, key)
 	if !ok && err == nil {
-		r.rejected[key] = true
+		r.rejected[object] = true
 	}
 	return size, ok, err
 }
@@ -98,8 +139,12 @@ func (r *shardReuse) assign(ctx context.Context, cfg Config, old Manifest, dest 
 	req := dest.request
 	for _, move := range []bool{false, true} {
 		for candidate := range old.logicalEntries(req.table, req.logical, req.hash) {
-			owner := r.assigned[candidate.Path]
-			if seen[candidate.Path] || (owner != nil) != move || (owner != nil && owner.request == req) {
+			object, err := r.objectKey(cfg, candidate.Path)
+			if err != nil {
+				return false, err
+			}
+			owner := r.assigned[object]
+			if seen[object] || (owner != nil) != move || (owner != nil && owner.request == req) {
 				continue
 			}
 			size, ok, err := r.check(ctx, cfg, shardCheck{candidate.Path, req.hash, req.plainBytes})
@@ -109,7 +154,7 @@ func (r *shardReuse) assign(ctx context.Context, cfg Config, old Manifest, dest 
 			if !ok {
 				continue
 			}
-			seen[candidate.Path] = true
+			seen[object] = true
 			if owner != nil {
 				moved, err := r.assign(ctx, cfg, old, owner, seen)
 				if err != nil {
@@ -121,7 +166,7 @@ func (r *shardReuse) assign(ctx context.Context, cfg Config, old Manifest, dest 
 			}
 			candidate.Table, candidate.Rows, candidate.Bytes = req.table, dest.entry.Rows, size
 			dest.entry = candidate
-			r.assigned[candidate.Path] = dest
+			r.assigned[object] = dest
 			return true, nil
 		}
 	}
