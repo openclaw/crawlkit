@@ -131,6 +131,8 @@ func TestSearchTurboVecRejectsBadBridgeResults(t *testing.T) {
 		{name: `raw:{"results":[{"score":0.8}]}`, want: "index and score"},
 		{name: `raw:{"results":[{"index":0,"score":null}]}`, want: "index and score"},
 		{name: `raw:{"results":[null]}`, want: "index and score"},
+		{name: `raw:{"results":[{"index":0}],"results":[{"score":0.9}]}`, want: "duplicate results"},
+		{name: `raw:{"results":[],"RESULTS":[]}`, want: "duplicate results"},
 		{name: `raw:{}`, want: "results array"},
 		{name: `raw:{"results":null}`, want: "results array"},
 	} {

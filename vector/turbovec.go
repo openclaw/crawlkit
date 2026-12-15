@@ -41,7 +41,24 @@ type turboVecRequest struct {
 }
 
 type turboVecResponse struct {
-	Results []turboVecResult `json:"results"`
+	Results turboVecResults `json:"results"`
+}
+
+type turboVecResults []turboVecResult
+
+func (results *turboVecResults) UnmarshalJSON(data []byte) error {
+	if *results != nil {
+		return errors.New("turbovec returned duplicate results arrays")
+	}
+	var entries []turboVecResult
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return err
+	}
+	if entries == nil {
+		return errors.New("turbovec response requires a results array")
+	}
+	*results = entries
+	return nil
 }
 
 type turboVecResult struct {

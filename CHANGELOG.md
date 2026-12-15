@@ -6,7 +6,7 @@
 
 - Place NaN scores after ordered scores in top-k and reciprocal-rank fusion results, preserving tie order.
 
-- Reject incomplete TurboVec bridge responses before a missing index or score can select the wrong candidate.
+- Reject incomplete TurboVec bridge responses and repeated result arrays before a missing index or score can select the wrong candidate.
 
 - Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
 
