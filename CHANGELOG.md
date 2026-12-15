@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create the cron log directory on the first scheduled run so a fresh configuration starts successfully.
+
 - Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Floating menus stay within the resized content area, and clicks select the item on the displayed row. Mouse events on those lines leave the active pane and selection unchanged.
 
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
