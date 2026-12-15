@@ -299,3 +299,28 @@ func TestSnapshotFractionalBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestImportRejectsRepeatedJSONFields(t *testing.T) {
+	for _, line := range []string{
+		`{"id":3,"id":7}`,
+		`{"id":3,"\u0069d":7}`,
+		`{"id":3,"value":[{"item":null,"item":"new"}]}`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			root := rawValuePack(t, "{\"id\":1}\n"+line+"\n")
+			db := exportTestDB(t, `create table things(id integer primary key); insert into things values(9);`)
+			calls := 0
+			_, err := Import(t.Context(), ImportOptions{DB: db, RootDir: root,
+				ImportRow: func(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
+					calls++
+					_, err := tx.ExecContext(ctx, "insert into things values(?)", row["id"])
+					return err
+				},
+			})
+			if err == nil || calls != 1 {
+				t.Errorf("duplicate row reached callback: calls=%d, err=%v", calls, err)
+			}
+			assertIntegrityCount(t, db, "select count(*) from things where id=9", 1)
+		})
+	}
+}
