@@ -31,7 +31,7 @@ func storedLeaf(entry backupEntry) (string, error) {
 	if name, ok := pathjoin.StoredEntryName(entry.path); ok {
 		return name, nil
 	}
-	dir, leaf := filepath.Dir(entry.path), filepath.Base(entry.path)
+	dir, leaf := filepath.Split(entry.path)
 	names, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
@@ -66,7 +66,8 @@ func sameBackupEntry(a, b backupEntry) (bool, error) {
 	if !os.SameFile(a.info, b.info) {
 		return false, nil
 	}
-	ad, bd := filepath.Dir(a.path), filepath.Dir(b.path)
+	ad, al := filepath.Split(a.path)
+	bd, bl := filepath.Split(b.path)
 	if ad != bd {
 		ai, err := os.Stat(ad)
 		if err != nil {
@@ -77,7 +78,7 @@ func sameBackupEntry(a, b backupEntry) (bool, error) {
 			return false, err
 		}
 	}
-	if filepath.Base(a.path) == filepath.Base(b.path) {
+	if al == bl {
 		return true, nil
 	}
 	an, err := storedLeaf(a)
@@ -88,26 +89,56 @@ func sameBackupEntry(a, b backupEntry) (bool, error) {
 	return an == bn, err
 }
 
+// Include both the selected entry and each leaf it needs for a later open.
+// Keep relative link payloads verbatim so the kernel resolves parent components.
+func retainedObjects(ctx context.Context, keep map[string]bool) (map[entryHint][]backupEntry, error) {
+	byFile := make(map[entryHint][]backupEntry)
+	seen := make(map[string]bool)
+	for path := range keep {
+		for !seen[path] {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			seen[path] = true
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			key := hint(info)
+			byFile[key] = append(byFile[key], backupEntry{path, info})
+			if info.Mode()&os.ModeSymlink == 0 {
+				break
+			}
+			// Consult the native resolver for cycles before expanding the link.
+			if _, err := os.Stat(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			next, err := os.Readlink(path)
+			if err != nil {
+				return nil, err
+			}
+			if !filepath.IsAbs(next) {
+				parent, _ := filepath.Split(path)
+				next = parent + next
+			}
+			path = next
+		}
+	}
+	return byFile, nil
+}
+
 // Names already matched verbatim are excluded by the caller. Resolve the
-// remaining entries before unlinking anything in the locked archive.
+// remaining entries before unlinking anything in the archive.
 func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates []string) ([]string, error) {
-	if len(candidates) == 0 || len(keep) == 0 {
+	if len(candidates) == 0 {
 		return candidates, ctx.Err()
 	}
-	byFile := make(map[entryHint][]backupEntry)
-	for path := range keep {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		key := hint(info)
-		byFile[key] = append(byFile[key], backupEntry{path, info})
+	byFile, err := retainedObjects(ctx, keep)
+	if err != nil {
+		return nil, err
 	}
 	var stale []string
 	for _, path := range candidates {
@@ -120,6 +151,19 @@ func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates
 		}
 		if err != nil {
 			return nil, err
+		}
+		if info.IsDir() {
+			return nil, fmt.Errorf("expected a backup object, found directory: %s", path)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Stat(path)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			if target != nil && target.IsDir() {
+				// Other retained names may traverse this directory link.
+				continue
+			}
 		}
 		retained := false
 		for _, entry := range byFile[hint(info)] {
