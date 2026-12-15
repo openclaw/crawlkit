@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,6 +79,44 @@ func TestImportIntegrityValidMetadata(t *testing.T) {
 				assertIntegrityCount(t, db, `select count(*) from things where id = 'old'`, wantOld)
 			})
 		}
+	}
+}
+
+func TestIncrementalImportUsesDeclaredShardOrder(t *testing.T) {
+	root, current := integritySnapshot(t, []map[string]any{{"id": "shared", "body": "first"}},
+		[]map[string]any{{"id": "shared", "body": "second"}})
+	previous := Manifest{Version: current.Version, Tables: slices.Clone(current.Tables)}
+	current.Tables[0].Files = slices.Clone(previous.Tables[0].Files)
+	slices.Reverse(current.Tables[0].Files)
+
+	for _, mode := range []string{"full", "merge new", "incremental existing"} {
+		t.Run(mode, func(t *testing.T) {
+			db := integrityDB(t)
+			opts := ImportOptions{RootDir: root, DB: db}
+			switch mode {
+			case "full":
+				if err := runIntegrityImport(t, "full", current, opts); err != nil {
+					t.Fatal(err)
+				}
+			case "merge new":
+				if err := runIntegrityImport(t, "merge", current, opts); err != nil {
+					t.Fatal(err)
+				}
+			case "incremental existing":
+				if err := runIntegrityImport(t, "full", previous, opts); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := ImportIncremental(t.Context(), IncrementalImportOptions{
+					RootDir: root, DB: db, Previous: previous, Current: current,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var body string
+			if err := db.QueryRow("select body from things where id='shared'").Scan(&body); err != nil || body != "first" {
+				t.Fatalf("shared row = %q, want first: %v", body, err)
+			}
+		})
 	}
 }
 

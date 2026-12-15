@@ -137,6 +137,26 @@ func tableFileManifests(table TableManifest) []FileManifest {
 }
 
 func importFileManifests(table TableManifest) ([]FileManifest, error) {
+	files, err := orderedFileManifests(table)
+	if err != nil {
+		return nil, err
+	}
+	if len(table.FileManifests) > 0 {
+		// Read using the paths explicitly listed in the manifest, including aliases.
+		switch {
+		case len(table.Files) > 0:
+			for i, path := range table.Files {
+				files[i].Path = path
+			}
+		case table.File != "":
+			files[0].Path = table.File
+		}
+	}
+	return files, nil
+}
+
+// Return fingerprint entries in import order, retaining their original names.
+func orderedFileManifests(table TableManifest) ([]FileManifest, error) {
 	if table.Rows < 0 {
 		return nil, fmt.Errorf("table %s: negative row count", table.Name)
 	}
@@ -199,7 +219,6 @@ func importFileManifests(table TableManifest) ([]FileManifest, error) {
 		if !ok {
 			return nil, fmt.Errorf("table %s: missing file manifest for %q", table.Name, path)
 		}
-		file.Path = path
 		files = append(files, file)
 		delete(byPath, key)
 	}

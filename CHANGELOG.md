@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
+
 - Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
 
 - Support long file and SQLite capture names, including main-only SQLite captures at the filesystem’s filename limit.
