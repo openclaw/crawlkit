@@ -273,13 +273,8 @@ func absentLongSidecar(path string, lookupErr error) bool {
 	if dir == "" {
 		dir = "."
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	_, err = root.Lstat(leaf)
-	return errors.Is(err, os.ErrNotExist) || tooLong(err)
+	lookedUp, err := inspectSidecarEntry(dir, leaf)
+	return lookedUp && (errors.Is(err, os.ErrNotExist) || tooLong(err))
 }
 
 func copyOptionalFile(source, target string, maxBytes int64, sidecar bool) (int64, bool, error) {

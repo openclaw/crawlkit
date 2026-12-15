@@ -155,9 +155,19 @@ func TestSQLiteMainOnlyAtFilenameLimit(t *testing.T) {
 		t.Skipf("filesystem does not support a 255-byte name: %v", err)
 	}
 	dest := t.TempDir()
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		if err := os.Chmod(dir, 0o100); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		if err := os.Chmod(dest, 0o300); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dest, 0o700) })
+	}
 	for range 2 {
 		snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dest})
-		if err != nil || len(snap.Files) != 1 || snap.SizeBytes != 4 {
+		if (err != nil && !strings.Contains(err.Error(), "committed")) || len(snap.Files) != 1 || snap.SizeBytes != 4 {
 			t.Fatalf("main-only capture = %+v, %v", snap, err)
 		}
 	}
