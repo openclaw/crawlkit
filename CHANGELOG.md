@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject mapped sync-state fields that refer to the same SQLite column before storing a cursor.
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
 - Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.
 - Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.

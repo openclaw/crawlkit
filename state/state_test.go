@@ -208,3 +208,16 @@ create table notcrawl_state(source text not null, kind text not null, entity tex
 		t.Fatal("unsafe mapped identifier should fail")
 	}
 }
+
+func TestMappedStoresRejectOverlappingColumns(t *testing.T) {
+	if _, err := NewScopedMapped(nil, ScopedMapping{Table: "s", Scope: "key", Cursor: "KEY", UpdatedAt: "at"}); err == nil {
+		t.Fatal("scope and cursor accepted the same SQLite column")
+	}
+	if _, err := NewCursorMapped(nil, CursorMapping{Table: "s", Source: "source", EntityType: "type", EntityID: "id", Cursor: "at", SyncedAt: "At"}); err == nil {
+		t.Fatal("cursor and timestamp accepted the same SQLite column")
+	}
+	// Table and column namespaces are separate; non-ASCII identifier letters are case-sensitive.
+	if _, err := NewScopedMapped(nil, ScopedMapping{Table: "scope", Scope: "scope", Cursor: "Ä", UpdatedAt: "ä"}); err != nil {
+		t.Fatalf("distinct SQLite columns: %v", err)
+	}
+}
