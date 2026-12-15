@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject malformed Unicode in snapshot manifests before import can select a different table or shard.
+
 - Create the selected database parent when its path traverses a symlink followed by `..`.
 
 - Resolve explicit configuration flags and environment overrides without a home directory when the supplied path does not require home expansion.

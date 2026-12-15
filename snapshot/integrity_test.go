@@ -767,3 +767,30 @@ func TestSnapshotRejectsInvalidSQLIdentifiers(t *testing.T) {
 		}
 	})
 }
+
+func TestImportRejectsLossyManifestText(t *testing.T) {
+	for _, tc := range []struct {
+		name, wireName string
+		valid          bool
+	}{
+		{"unpaired surrogate", `\ud800`, false}, {"invalid UTF-8", "\xff", false}, {"literal replacement character", "�", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := exportTestDB(t, `create table "�"(id integer); insert into "�" values (1)`)
+			root := t.TempDir()
+			data := []byte(`{"version":1,"tables":[{"name":"` + tc.wireName + `","rows":0,"files":[]}]}`)
+			if err := os.WriteFile(filepath.Join(root, ManifestName), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Import(t.Context(), ImportOptions{RootDir: root, DB: db})
+			if (err == nil) != tc.valid {
+				t.Errorf("import error = %v", err)
+			}
+			want := 1
+			if tc.valid {
+				want = 0
+			}
+			assertIntegrityCount(t, db, `select count(*) from "�"`, want)
+		})
+	}
+}
