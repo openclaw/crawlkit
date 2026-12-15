@@ -10,6 +10,29 @@ import (
 	"github.com/openclaw/crawlkit/store"
 )
 
+// parentSelectedDir creates two distinct directories whose spellings differ
+// only by lexical versus filesystem interpretation of a symlink followed by "..".
+func parentSelectedDir(t *testing.T, base, name string) (alias, selected, neighbor string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink and parent components")
+	}
+	actual := filepath.Join(base, "physical")
+	child := filepath.Join(actual, "child")
+	selected = filepath.Join(actual, name)
+	neighbor = filepath.Join(base, name)
+	for _, dir := range []string{child, selected, neighbor} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	return link + "/../" + name, selected, neighbor
+}
+
 func TestImportPreservesLiteralPaths(t *testing.T) {
 	for _, incremental := range []bool{false, true} {
 		mode := "full"
@@ -26,23 +49,10 @@ func TestImportPreservesLiteralPaths(t *testing.T) {
 					base := t.TempDir()
 					root := filepath.Join(base, "archive")
 					fixtureRoot := root
-					if name == "root-parent" {
-						if runtime.GOOS == "windows" {
-							t.Skip("POSIX symlink and parent components")
-						}
-						actual := filepath.Join(base, "physical")
-						child := filepath.Join(actual, "child")
-						if err := os.MkdirAll(child, 0o700); err != nil {
-							t.Fatal(err)
-						}
-						link := filepath.Join(base, "link")
-						if err := os.Symlink(child, link); err != nil {
-							t.Fatal(err)
-						}
-						root = link + "/../archive"
-						fixtureRoot = filepath.Join(actual, "archive")
-					}
 					rel := "tables/things/000001.jsonl.gz"
+					if name == "root-parent" {
+						root, fixtureRoot, _ = parentSelectedDir(t, base, "archive")
+					}
 					if name == "root-space" {
 						root += " "
 						fixtureRoot = root

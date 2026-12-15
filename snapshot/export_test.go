@@ -421,3 +421,20 @@ func TestExportChecksSQLiteTableIdentityBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestExportKeepsLockInSelectedPackRoot(t *testing.T) {
+	root, selected, neighbor := parentSelectedDir(t, t.TempDir(), "pack")
+	db := exportTestDB(t, "CREATE TABLE things(id INTEGER PRIMARY KEY)")
+	if _, err := Export(t.Context(), ExportOptions{
+		DB: db, RootDir: root, Tables: []string{"things"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(selected, ".crawlkit-snapshot.lock")); err != nil {
+		t.Fatalf("lock missing from exported pack: %v", err)
+	}
+	entries, err := os.ReadDir(neighbor)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("wrote to neighboring pack directory: %v, %v", entries, err)
+	}
+}
