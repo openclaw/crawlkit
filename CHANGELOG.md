@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
+
 - Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
 
 - Record a job failure for an invalid automatic interval before executing its command. Explicit named runs still bypass scheduling. Text output and log lookup show the recorded diagnostic when a job fails before opening its log, including failures recorded by older versions.

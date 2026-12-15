@@ -1,6 +1,7 @@
 package releasecheck
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -11,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -309,11 +309,8 @@ func versionLess(current, latest string) bool {
 		return false
 	}
 	for i := 0; i < 3; i++ {
-		if curParts[i] < latParts[i] {
-			return true
-		}
-		if curParts[i] > latParts[i] {
-			return false
+		if order := compareDigits(curParts[i], latParts[i]); order != 0 {
+			return order < 0
 		}
 	}
 	if curPre == latPre {
@@ -330,39 +327,41 @@ func versionLess(current, latest string) bool {
 
 var versionRE = regexp.MustCompile(`(?i)^v?([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
 
-func versionParts(v string) ([3]int, string, bool) {
-	var out [3]int
+func versionParts(v string) ([3]string, string, bool) {
 	match := versionRE.FindStringSubmatch(strings.TrimSpace(v))
 	if match == nil {
-		return out, "", false
+		return [3]string{}, "", false
 	}
-	for i := 1; i <= 3; i++ {
-		if match[i] == "" {
-			continue
-		}
-		n, err := strconv.Atoi(match[i])
-		if err != nil {
-			return out, "", false
-		}
-		out[i-1] = n
+	return [3]string{match[1], match[2], match[3]}, match[4], true
+}
+
+// Drop leading zeros and treat missing core components as zero. Comparing digit counts avoids a machine-dependent version limit.
+func compareDigits(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if order := cmp.Compare(len(a), len(b)); order != 0 {
+		return order
 	}
-	return out, match[4], true
+	return strings.Compare(a, b)
+}
+
+func numericIdentifier(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 func prereleaseLess(current, latest string) bool {
 	curParts := strings.Split(current, ".")
 	latParts := strings.Split(latest, ".")
 	for i := 0; i < len(curParts) && i < len(latParts); i++ {
-		curNum, curErr := strconv.Atoi(curParts[i])
-		latNum, latErr := strconv.Atoi(latParts[i])
+		curNum := numericIdentifier(curParts[i])
+		latNum := numericIdentifier(latParts[i])
 		switch {
-		case curErr == nil && latErr == nil:
-			if curNum != latNum {
-				return curNum < latNum
+		case curNum && latNum:
+			if order := compareDigits(curParts[i], latParts[i]); order != 0 {
+				return order < 0
 			}
-		case curErr == nil:
+		case curNum:
 			return true
-		case latErr == nil:
+		case latNum:
 			return false
 		default:
 			if curParts[i] != latParts[i] {
