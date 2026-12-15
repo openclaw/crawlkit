@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.
+
 - Check the current spelling of existing Windows restore destinations after a case-only rename and permit restores into newly created children when listing the parent is denied.
 
 - Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases, including when it resolves to the data root. Pruning preserves the links and payload needed to read retained records and published attachments and unlinks unrelated stale links, including cycles. Repeated hints that resolve to one directory entry fill a single shard slot. Distinct hard-link names remain eligible independently.
