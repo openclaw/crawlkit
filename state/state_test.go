@@ -283,3 +283,102 @@ func TestMaximumCursorAge(t *testing.T) {
 		}
 	}
 }
+
+func TestMappedRowIDFieldsMustBeDeclared(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `
+		create table records(id integer primary key, rowid text, at text);
+		create temp table records(id integer primary key, at text);
+		insert into temp.records values(2,'sentinel');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"RoWiD", "_rowid_", "OID"} {
+		s, err := NewScopedMapped(conn, ScopedMapping{"records", "id", name, "at"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set(ctx, "1", "2"); err == nil {
+			t.Fatalf("accepted hidden %s", name)
+		}
+		if _, ok, err := s.Get(ctx, "absent"); ok || err == nil {
+			t.Fatalf("read hidden %s = %t, %v", name, ok, err)
+		}
+	}
+	var at string
+	if err := conn.QueryRowContext(ctx, "select at from temp.records where id=2").Scan(&at); err != nil || at != "sentinel" {
+		t.Fatalf("unrelated row = %q, %v", at, err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+		drop table temp.records;
+		create trigger ignore_duplicate before update on records when old.rowid=new.rowid begin select raise(ignore); end;
+		begin immediate;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewScopedMapped(conn, ScopedMapping{"records", "id", "ROWID", "at"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.Set(ctx, "1", "cursor"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, ok, err := s.Get(ctx, "1"); err != nil || !ok || r.Cursor != "cursor" {
+		t.Fatalf("declared rowid = %+v, %t, %v", r, ok, err)
+	}
+	if _, err := conn.ExecContext(ctx, "rollback"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Get(ctx, "1"); ok || err != nil {
+		t.Fatalf("rolled-back cursor = %t, %v", ok, err)
+	}
+}
+
+func TestMappedEntityRowIDFields(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		create table records(s,k,i,oid,at,primary key(s,k,i));
+		create table hidden(s,k,i,at,primary key(s,k,i));
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"records", "hidden"} {
+		s, err := NewCursorMapped(db, CursorMapping{table, "s", "k", "i", "OID", "at"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = s.Set(ctx, "source", "kind", "id", "2")
+		if table == "hidden" {
+			if err == nil {
+				t.Fatal("wrote implicit cursor")
+			}
+			if _, ok, err := s.Get(ctx, "source", "kind", "id"); err == nil || ok {
+				t.Fatalf("read implicit cursor = %t, %v", ok, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, ok, err := s.Get(ctx, "source", "kind", "id"); err != nil || !ok || r.Cursor != "2" {
+			t.Fatalf("declared cursor = %+v, %t, %v", r, ok, err)
+		}
+	}
+}
