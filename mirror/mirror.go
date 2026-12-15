@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
@@ -183,22 +184,48 @@ func gitNames(out string) []string {
 // Git 2.43 added a distinct exit status for a missing exact ref.
 func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
 	out, err := output(ctx, opts.RepoPath, opts.Git, "show-ref", "--exists", ref)
-	if canceled := ctx.Err(); canceled != nil {
-		return false, canceled
-	}
 	if err == nil {
-		return true, nil
+		// --exists also accepts dangling symbolic refs and missing objects.
+		err = run(ctx, opts.RepoPath, opts.Git, "show-ref", "--verify", "--quiet", ref)
+		return err == nil, err
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		switch exit.ExitCode() {
 		case 2:
 			return false, nil
+		case 1:
+			if blocked, probeErr := hasRefPrefix(ctx, opts, ref); blocked || probeErr != nil {
+				return false, probeErr
+			}
 		case 129: // Git's usage status for an unsupported option.
 			return legacyRefExists(ctx, opts, ref)
 		}
 	}
 	return false, fmt.Errorf("resolve git ref %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
+}
+
+// A valid ref and one of its descendants cannot coexist. Some files-backend
+// lookups report ENOTDIR for a descendant of a loose branch.
+func hasRefPrefix(ctx context.Context, opts Options, ref string) (bool, error) {
+	for {
+		end := strings.LastIndexByte(ref, '/')
+		if end < 0 {
+			return false, nil
+		}
+		ref = ref[:end]
+		if !strings.Contains(ref, "/") {
+			return false, nil
+		}
+		out, err := output(ctx, opts.RepoPath, opts.Git, "show-ref", "--verify", "--quiet", ref)
+		if err == nil {
+			return true, nil
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return false, fmt.Errorf("resolve git ref prefix %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
+		}
+	}
 }
 
 // Older Git uses the files backend. Its exact lookup checks packed refs, but
@@ -229,6 +256,11 @@ func legacyRefExists(ctx context.Context, opts Options, ref string) (bool, error
 	info, statErr := os.Lstat(path)
 	if os.IsNotExist(statErr) || (statErr == nil && info.IsDir()) {
 		return false, ctx.Err()
+	}
+	if errors.Is(statErr, syscall.ENOTDIR) {
+		if blocked, probeErr := hasRefPrefix(ctx, opts, ref); blocked || probeErr != nil {
+			return false, probeErr
+		}
 	}
 	if statErr != nil {
 		return false, statErr
@@ -579,6 +611,9 @@ func output(ctx context.Context, dir, git string, args ...string) (string, error
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if canceled := ctx.Err(); canceled != nil {
+			err = canceled
+		}
 		return redactGitURLs(string(out) + "\n" + stderr.String()), err
 	}
 	return string(out), nil
