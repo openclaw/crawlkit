@@ -3,16 +3,26 @@ package state
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
+func stateTestURI(path string) string {
+	name := filepath.ToSlash(path)
+	if !strings.HasPrefix(name, "/") {
+		name = "/" + name
+	}
+	return (&url.URL{Scheme: "file", Path: name}).String()
+}
+
 func TestSetGetAndStale(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "state.db"))
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "state.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +61,7 @@ func TestSetGetAndStale(t *testing.T) {
 
 func TestScopedStoreSetGetAndStale(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "scoped.db"))
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "scoped.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +100,7 @@ func TestScopedStoreSetGetAndStale(t *testing.T) {
 
 func TestCursorStoreSetGetAndStale(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "cursor.db"))
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "cursor.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +139,7 @@ func TestCursorStoreSetGetAndStale(t *testing.T) {
 
 func TestStateSchemasCoexistInOneDatabase(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "state.db"))
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "state.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +182,7 @@ func TestStateSchemasCoexistInOneDatabase(t *testing.T) {
 
 func TestMappedStoresUseExistingSyncStateTables(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "mapped.db"))
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "mapped.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
