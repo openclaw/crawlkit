@@ -51,6 +51,39 @@ func TestStableCopyWithPrivateCreationModes(t *testing.T) {
 	assertEmptyDir(t, dest)
 }
 
+func TestStableCopyReportsDeniedFileModeRepair(t *testing.T) {
+	if len(os.Args) > 2 && os.Args[len(os.Args)-2] == "denied-file-mode-child" {
+		base := os.Args[len(os.Args)-1]
+		prior := unix.Umask(0o200)
+		defer unix.Umask(prior)
+		result, clean, err := CopyStable(t.Context(), filepath.Join(base, "source"), StableOptions{TempDir: filepath.Join(base, "dest")})
+		defer clean()
+		var pathErr *os.PathError
+		if result != "" || !errors.Is(err, os.ErrPermission) || !errors.As(err, &pathErr) ||
+			pathErr.Op != "chmod" || filepath.Base(pathErr.Path) != "source" ||
+			filepath.Dir(filepath.Dir(pathErr.Path)) != filepath.Join(base, "dest") {
+			t.Fatalf("file mode repair = %q, %v", result, err)
+		}
+		return
+	}
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(base, "dest")
+	if err := os.Mkdir(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(base, "source"), "contents")
+	profile := fmt.Sprintf("(version 1)(allow default)(deny file-write-mode (require-all (subpath %q) (vnode-type REGULAR-FILE)))", dest)
+	cmd := exec.CommandContext(t.Context(), "/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestStableCopyReportsDeniedFileModeRepair$", "--", "denied-file-mode-child", base)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("denied file mode repair: %v\n%s", err, out)
+	}
+	assertEmptyDir(t, dest)
+}
+
 func TestStableSetupCleanupCanBeRetried(t *testing.T) {
 	if len(os.Args) > 2 && os.Args[len(os.Args)-2] == "stable-cleanup-child" {
 		base := os.Args[len(os.Args)-1]
