@@ -365,6 +365,7 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 			return 0, err
 		}
 	}
+	destination := newRestoreDirectory(targetRoot)
 	published := 0
 	for index, entry := range manifest.Files {
 		if err := ctx.Err(); err != nil {
@@ -375,7 +376,7 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 		if err != nil {
 			return published, err
 		}
-		replaced, err := restoreFile(ctx, identity, ciphertextForIdentity(identity, ciphertext, entry.Bytes), targetRoot, record.Path, record)
+		replaced, err := restoreFile(ctx, identity, ciphertextForIdentity(identity, ciphertext, entry.Bytes), destination, record.Path, record)
 		closeErr := ciphertext.Close()
 		if replaced {
 			published++
@@ -474,7 +475,7 @@ func decryptFilePayload(identity age.Identity, ciphertext io.Reader) ([]byte, er
 	return plaintext, nil
 }
 
-func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, targetRoot, logical string, record fileIndexRecord) (bool, error) {
+func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, destination *restoreDirectory, logical string, record fileIndexRecord) (bool, error) {
 	decrypted, err := age.Decrypt(ciphertext, identity)
 	if err != nil {
 		return false, err
@@ -484,7 +485,7 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 		return false, err
 	}
 	defer gz.Close()
-	target, err := safeRestoreTarget(targetRoot, logical)
+	target, err := destination.target(logical)
 	if err != nil {
 		return false, err
 	}
@@ -650,16 +651,55 @@ func openSourceFile(source File, expected os.FileInfo) (*os.File, os.FileInfo, e
 	return file, after, nil
 }
 
-func safeRestoreTarget(root, logical string) (string, error) {
+// A destination may resolve several logical names to one directory entry.
+// Check the actual names on this volume, including parent components.
+type restoreDirectory struct {
+	root  string
+	names map[string]map[string]bool
+}
+
+func newRestoreDirectory(root string) *restoreDirectory {
+	return &restoreDirectory{root: root, names: make(map[string]map[string]bool)}
+}
+
+func (d *restoreDirectory) checkName(parent, name string) error {
+	names := d.names[parent]
+	if names == nil {
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			return err
+		}
+		names = make(map[string]bool, len(entries))
+		for _, e := range entries {
+			names[e.Name()] = true
+		}
+		d.names[parent] = names
+	}
+	if names[name] {
+		return nil
+	}
+	path := filepath.Join(parent, name)
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("restore path aliases a different directory entry: %s", path)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	// Restore is sequential and stops on its first error. Reserve this spelling
+	// for the directory or file that this step is about to create.
+	names[name] = true
+	return nil
+}
+
+func (d *restoreDirectory) target(logical string) (string, error) {
 	logical, err := cleanFilePath(logical)
 	if err != nil {
 		return "", err
 	}
-	if err := validateFileRoot(root); err != nil {
+	if err := validateFileRoot(d.root); err != nil {
 		return "", err
 	}
-	root = filepath.Clean(root)
-	if root == "" || root == "." {
+	root := filepath.Clean(d.root)
+	if root == "." {
 		return "", fmt.Errorf("restore root is required")
 	}
 	if err := ensureDirectory(root); err != nil {
@@ -668,12 +708,19 @@ func safeRestoreTarget(root, logical string) (string, error) {
 	parts := strings.Split(logical, "/")
 	parent := root
 	for _, part := range parts[:len(parts)-1] {
+		if err := d.checkName(parent, part); err != nil {
+			return "", err
+		}
 		parent = filepath.Join(parent, part)
 		if err := ensureDirectory(parent); err != nil {
 			return "", err
 		}
 	}
-	target := filepath.Join(root, filepath.FromSlash(logical))
+	name := parts[len(parts)-1]
+	if err := d.checkName(parent, name); err != nil {
+		return "", err
+	}
+	target := filepath.Join(parent, name)
 	if info, err := os.Lstat(target); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return "", fmt.Errorf("restore target is not a regular file: %s", logical)
