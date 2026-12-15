@@ -358,3 +358,33 @@ func TestExactSearchIncludesSelfAtUnitCutoff(t *testing.T) {
 		t.Fatalf("out-of-range cosine %v, error %v", score, err)
 	}
 }
+
+func TestExactSearchIncludesScaledVectorsAtUnitCutoff(t *testing.T) {
+	one := 1.0
+	query := []float32{0, 1, 1}
+	inputs := [][]float32{{0, 2, 2}, {0, 2, 2.001}, {0, -2, -2}, {1, 2, 2}}
+	var candidates []SearchCandidate[int]
+	for i, input := range inputs {
+		blob, err := EncodeFloat32(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := DecodeFloat32(blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidates = append(candidates, SearchCandidate[int]{Item: i, Vector: v})
+	}
+	found, err := Search(t.Context(), query, candidates, SearchOptions[int]{MinScore: &one})
+	if err != nil || len(found) != 1 || found[0].Item != 0 || found[0].Score != 1 {
+		t.Fatalf("unit cutoff returned %+v, error %v", found, err)
+	}
+	score, err := CosineSimilarity(query, Norm(query), inputs[2])
+	if err != nil || score != -1 {
+		t.Fatalf("opposite direction: %v, %v", score, err)
+	}
+	score, err = CosineSimilarity(query, 2*Norm(query), inputs[0])
+	if err != nil || math.Abs(score-0.5) > 1e-12 {
+		t.Fatalf("supplied query norm: %v, %v", score, err)
+	}
+}

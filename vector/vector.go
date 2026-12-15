@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 )
 
@@ -78,12 +77,34 @@ func CosineSimilarity(query []float32, queryNorm float64, candidate []float32) (
 	if math.IsNaN(score) || math.IsInf(score, 0) {
 		return score, nil
 	}
-	// Rounding two square roots can put a self-match below a unit cutoff.
-	// Dot and squared length agree for identical vectors in both kernels.
-	if score < 1 && dot == sum && slices.Equal(query, candidate) && queryNorm == Norm(query) {
-		return 1, nil
+	// Independently rounded norms can place exactly parallel vectors inside
+	// the unit endpoints. Preserve an explicitly supplied nonstandard norm.
+	if score != 0 && score > -1 && score < 1 && parallel(query, candidate) && queryNorm == Norm(query) {
+		return math.Copysign(1, score), nil
 	}
 	return max(-1, min(1, score)), nil
+}
+
+func parallel(query, candidate []float32) bool {
+	var pivotQ, pivotC float64
+	for i, value := range query {
+		q, c := float64(value), float64(candidate[i])
+		if pivotQ == 0 {
+			if q == 0 && c == 0 {
+				continue
+			}
+			if q == 0 || c == 0 {
+				return false
+			}
+			pivotQ, pivotC = q, c
+			continue
+		}
+		// A product of two finite binary32 coordinates is exact in binary64.
+		if q*pivotC != c*pivotQ {
+			return false
+		}
+	}
+	return pivotQ != 0
 }
 
 func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool) []Scored[T] {
