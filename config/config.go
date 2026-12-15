@@ -316,11 +316,18 @@ func WriteTOML(path string, src any, perm os.FileMode) error {
 	}
 	// Apply permissions before truncation so replacement secrets are never
 	// written using a pre-existing file's more permissive mode.
-	file, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE, perm)
+	file, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE|configWriteFlags, perm)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("config path is not a regular file: %s", resolved)
+	}
 	if err := file.Chmod(perm); err != nil {
 		return err
 	}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
+
 - Leave a missing config directory untouched when its TOML values cannot be encoded.
 
 - Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
