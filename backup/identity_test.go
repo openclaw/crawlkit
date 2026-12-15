@@ -150,3 +150,42 @@ func TestExistingHomeRelativeIdentityNeedsExplicitMigration(t *testing.T) {
 		})
 	}
 }
+
+func TestPreparedIdentityTargetSurvivesParentLinkRetarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink traversal")
+	}
+	for _, parent := range []bool{false, true} {
+		base := t.TempDir()
+		first, second := filepath.Join(base, "first"), filepath.Join(base, "second")
+		for _, d := range []string{first, second} {
+			profileOK(t, os.MkdirAll(filepath.Join(d, "sub"), 0o700))
+		}
+		link := filepath.Join(base, "link")
+		alias := func(d string) string {
+			if parent {
+				return filepath.Join(d, "sub")
+			}
+			return d
+		}
+		profileOK(t, os.Symlink(alias(first), link))
+		path := link + "/identity"
+		if parent {
+			path = link + "/../identity"
+		}
+		selected, err := prepareIdentityTarget(path)
+		profileOK(t, err)
+		profileOK(t, os.Remove(link))
+		profileOK(t, os.Symlink(alias(second), link))
+		// Both the final link and a concurrent-winner lookup use this target.
+		fixture := filepath.Join(first, "fixture")
+		profileOK(t, os.WriteFile(fixture, []byte("first"), 0o600))
+		profileOK(t, os.Link(fixture, selected))
+		if got := profileRead(t, filepath.Join(first, "identity")); string(got) != "first" {
+			t.Fatal("publication moved")
+		}
+		if _, err := os.Lstat(filepath.Join(second, "identity")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected second identity: %v", err)
+		}
+	}
+}

@@ -76,17 +76,41 @@ func EnsureIdentity(path string) (string, error) {
 	return publishIdentity(path, identity.String(), identity.Recipient().String(), CryptoProfileClassic)
 }
 
-func publishIdentity(path, secret, recipient string, profile CryptoProfile) (string, error) {
-	dir := filepath.Dir(path)
-	if pathjoin.HasPOSIXParent(path) {
-		// The kernel resolves symlinks before later parent components.
-		// Split preserves the raw directory used to publish the final link.
-		dir, _ = filepath.Split(path)
+func prepareIdentityTarget(path string) (string, error) {
+	parent, leaf := filepath.Split(path)
+	if leaf == "" || leaf == "." || leaf == ".." {
+		return "", fmt.Errorf("identity path requires a filename: %q", path)
 	}
-	dir, err := makeArchiveDir(dir, 0o700)
+	if filepath.Separator != '/' || parent == "" {
+		parent = filepath.Dir(path)
+	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
+	if filepath.Separator == '/' {
+		// Check the literal traversal before EvalSymlinks can simplify "..".
+		if _, err := os.Stat(parent); err != nil {
+			return "", err
+		}
+		var err error
+		parent, err = filepath.EvalSymlinks(parent)
+		if err != nil {
+			return "", err
+		}
+	}
+	parent, err := filepath.Abs(parent)
 	if err != nil {
 		return "", err
 	}
+	return filepath.Join(parent, leaf), nil
+}
+
+func publishIdentity(path, secret, recipient string, profile CryptoProfile) (string, error) {
+	path, err := prepareIdentityTarget(path)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(path)
 	file, err := os.CreateTemp(dir, ".identity-")
 	if err != nil {
 		return "", err
