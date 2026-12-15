@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten.
+
 - Report how many files an interrupted local or historical backup restore already replaced.
 
 - Reject backup file names containing invalid UTF-8 or NUL before publishing an index that cannot restore the original path.

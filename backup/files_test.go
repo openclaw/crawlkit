@@ -40,7 +40,7 @@ func TestRestoreFileRejectsOversizedPayloadBeforeReadingItAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := fileIndexRecord{Path: "file.bin", Size: 1, SHA256: SHA256Hex(payload)}
-	if _, err := restoreFile(ctx, identity, reader, root, record.Path, record); err == nil {
+	if _, err := restoreFile(ctx, identity, reader, newRestoreDirectory(root), record.Path, record); err == nil {
 		t.Fatal("oversized payload was accepted")
 	}
 	if consumed := len(ciphertext) - reader.Len(); consumed > len(ciphertext)/2 {
@@ -87,7 +87,7 @@ func TestRestoreFileChecksExactSizeAndAuthenticatedEOF(t *testing.T) {
 			}
 			root := t.TempDir()
 			record := fileIndexRecord{Path: "file.bin", Size: tc.size, SHA256: SHA256Hex([]byte(tc.payload))}
-			_, err = restoreFile(ctx, identity, bytes.NewReader(ciphertext), root, record.Path, record)
+			_, err = restoreFile(ctx, identity, bytes.NewReader(ciphertext), newRestoreDirectory(root), record.Path, record)
 			if (err != nil) != tc.wantError {
 				t.Fatalf("restore error = %v, want error = %v", err, tc.wantError)
 			}
@@ -289,7 +289,7 @@ func TestRestoreFilesRejectsUnsafePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Repo: dir, Identity: identity}
-	if _, err := safeRestoreTarget(filepath.Join(dir, "restore"), "../escape"); err == nil {
+	if _, err := newRestoreDirectory(filepath.Join(dir, "restore")).target("../escape"); err == nil {
 		t.Fatal("unsafe restore path should fail")
 	}
 
@@ -523,5 +523,99 @@ func TestRestoreReportsFilesPublishedBeforeFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRestoreKeepsDistinctLogicalNames(t *testing.T) {
+	ctx := t.Context()
+	cfg := publicationConfig(t)
+	opts := mirror.Options{RepoPath: cfg.Repo}
+	if err := mirror.EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	var files []File
+	for _, name := range []string{"A", "a"} {
+		source := filepath.Join(t.TempDir(), "source")
+		if err := os.WriteFile(source, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, File{Path: name, Source: source})
+	}
+	manifest, err := WriteSnapshotWithFiles(ctx, cfg, nil, files, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mirror.Commit(ctx, opts, "record case-sensitive names"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"local", "historical"} {
+		t.Run(mode, func(t *testing.T) {
+			target := t.TempDir()
+			if err := os.WriteFile(filepath.Join(target, "Probe"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.Stat(filepath.Join(target, "probe"))
+			folds := err == nil
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			var count int
+			if mode == "local" {
+				count, err = RestoreFiles(ctx, cfg, manifest, target)
+			} else {
+				count, _, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+			}
+			wantCount := 2
+			if folds {
+				wantCount = 1
+			}
+			if (err != nil) != folds || count != wantCount {
+				t.Errorf("case folding=%v: restore count=%d, err=%v", folds, count, err)
+			}
+			for _, file := range files[:wantCount] {
+				body, err := os.ReadFile(filepath.Join(target, file.Path))
+				if err != nil || string(body) != file.Path {
+					t.Errorf("%s contains %q, %v", file.Path, body, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoreDirectoryChecksExistingSpelling(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Photo"), []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "Media"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := newRestoreDirectory(root)
+	_, probe := os.Stat(filepath.Join(root, "PHOTO"))
+	if probe != nil && !os.IsNotExist(probe) {
+		t.Fatal(probe)
+	}
+	for _, path := range []string{"photo", "media/item"} {
+		_, err := d.target(path)
+		if (err != nil) != (probe == nil) {
+			t.Errorf("path %q: lookup probe %v, target error %v", path, probe, err)
+		}
+	}
+}
+
+func TestRestoreDirectoryAllowsHardLinkedNames(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first")
+	if err := os.WriteFile(first, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(first, filepath.Join(root, "second")); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	d := newRestoreDirectory(root)
+	for _, name := range []string{"first", "second"} {
+		if _, err := d.target(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
