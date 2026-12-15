@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
+
 - Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
 
 - Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
