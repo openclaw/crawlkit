@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	// Keep the sqlite driver available to programs that only import snapshot.
+	_ "modernc.org/sqlite"
 )
 
 const ManifestName = "manifest.json"
