@@ -512,9 +512,6 @@ func TestLegacyFallbackPreservesInaccessiblePreferredPath(t *testing.T) {
 }
 
 func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows can obtain the home directory from the user profile")
-	}
 	t.Setenv("HOME", "")
 	app := App{Name: "app-name"}
 	envPath := filepath.Join(t.TempDir(), "env.toml")
@@ -526,9 +523,17 @@ func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {
 		}
 	}
 	t.Setenv("APP_NAME_CONFIG", "~/env.toml")
-	for _, flag := range []string{"", "~", "~/flag.toml"} {
-		if path, err := app.ResolveConfigPath(flag); err == nil || path != "" {
-			t.Fatalf("unresolved home override returned %q, %v", path, err)
+	home, homeErr := os.UserHomeDir()
+	for _, tc := range []struct{ flag, want string }{
+		{"", filepath.Join(home, "env.toml")}, {"~", home}, {"~/flag.toml", filepath.Join(home, "flag.toml")},
+	} {
+		path, err := app.ResolveConfigPath(tc.flag)
+		if homeErr != nil {
+			if err == nil || path != "" {
+				t.Fatalf("unresolved home override returned %q, %v", path, err)
+			}
+		} else if err != nil || path != tc.want {
+			t.Fatalf("resolved %q, %v; want %q", path, err, tc.want)
 		}
 	}
 	if _, err := (App{}).ResolveConfigPath(flagPath); err == nil {
