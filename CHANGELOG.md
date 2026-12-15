@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
+
 - Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
 
 - Report launchd paths that cannot be represented in a plist before installing the schedule.

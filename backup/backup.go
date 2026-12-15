@@ -353,6 +353,9 @@ func writeNewShard(ctx context.Context, target string, data []byte) error {
 			_ = os.Remove(target)
 		}
 	}()
+	if err := file.Chmod(0o600); err != nil {
+		return err
+	}
 	if _, err := file.Write(data); err != nil {
 		return err
 	}
