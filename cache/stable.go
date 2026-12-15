@@ -146,36 +146,32 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		}
 	}()
 
-	var last string
-	for attempt := 1; attempt <= attempts; attempt++ {
+	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return "", nil, remove, err
 		}
-		copies, changed, err := copyStableOnce(ctx, srcs, tmp, attempt, opts)
+		copies, err := copyStableOnce(ctx, srcs, tmp, attempt, opts)
 		if err != nil {
-			return "", nil, remove, err
-		}
-		if changed == "" {
-			if opts.Verify != nil {
-				if err := opts.Verify(ctx, copies); err != nil {
-					return "", nil, remove, err
-				}
-			}
-			if err := ctx.Err(); err != nil {
+			if _, busy := err.(*SourceBusyError); !busy || attempt == attempts {
 				return "", nil, remove, err
 			}
-			succeeded = true
-			stop := context.AfterFunc(ctx, remove)
-			return tmp, copies, func() { stop(); remove() }, nil
-		}
-		last = changed
-		if attempt < attempts {
 			if err := sleepContext(ctx, opts.RetryWait); err != nil {
 				return "", nil, remove, err
 			}
+			continue
 		}
+		if opts.Verify != nil {
+			if err := opts.Verify(ctx, copies); err != nil {
+				return "", nil, remove, err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", nil, remove, err
+		}
+		succeeded = true
+		stop := context.AfterFunc(ctx, remove)
+		return tmp, copies, func() { stop(); remove() }, nil
 	}
-	return "", nil, remove, &SourceBusyError{Path: srcs[0], Attempts: attempts, Reason: last}
 }
 
 type stableSource struct {
@@ -186,15 +182,16 @@ type stableSource struct {
 	n      int64
 }
 
-// copyStableOnce makes one attempt. A non-empty changed means a source moved
-// during the copy and a fresh attempt may succeed; err is a failure no retry
-// fixes.
-func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int, opts StableOptions) (copies []string, changed string, err error) {
+// copyStableOnce returns a SourceBusyError for changes a new attempt can recover from.
+func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int, opts StableOptions) (copies []string, err error) {
+	busy := func(path, reason string) error {
+		return &SourceBusyError{Path: path, Attempts: attempt, Reason: reason}
+	}
 	if opts.beforeAttempt != nil {
 		opts.beforeAttempt(attempt)
 	}
 	if err := clearDir(dir); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	var files []*stableSource
 	var total int64
@@ -204,28 +201,28 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 			if opts.AllowMissing && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, "", fmt.Errorf("stat source: %w", err)
+			return nil, fmt.Errorf("stat source: %w", err)
 		}
 		if !info.Mode().IsRegular() {
-			return nil, "", fmt.Errorf("source is not a regular file: %s", p)
+			return nil, fmt.Errorf("source is not a regular file: %s", p)
 		}
 		total += info.Size()
 		files = append(files, &stableSource{path: p, before: info})
 	}
 	if opts.MaxBytes > 0 && total > opts.MaxBytes {
-		return nil, "", fmt.Errorf("source files are %d bytes, exceed limit %d", total, opts.MaxBytes)
+		return nil, fmt.Errorf("source files are %d bytes, exceed limit %d", total, opts.MaxBytes)
 	}
 	if opts.CheckFreeSpace {
 		avail, measured, err := freeBytes(dir)
 		if err != nil {
-			return nil, "", fmt.Errorf("measure free space: %w", err)
+			return nil, fmt.Errorf("measure free space: %w", err)
 		}
 		need := uint64(total)
 		if opts.FreeSpaceHeadroom > 0 {
 			need += uint64(opts.FreeSpaceHeadroom)
 		}
 		if measured && avail < need {
-			return nil, "", &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
+			return nil, &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
 		}
 	}
 	if opts.afterStat != nil {
@@ -240,26 +237,26 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		f := files[i]
 		missing, reason, err := copyStableFile(ctx, f, dir, buffer)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		if missing {
 			if !opts.AllowMissing {
 				// A live writer removed it after the preflight stat: retry.
-				return nil, filepath.Base(f.path) + " disappeared between stat and open", nil
+				return nil, busy(f.path, filepath.Base(f.path)+" disappeared between stat and open")
 			}
 			files = append(files[:i], files[i+1:]...)
 			i--
 			continue
 		}
 		if reason != "" {
-			return nil, reason, nil
+			return nil, busy(f.path, reason)
 		}
 	}
 	if opts.afterCopy != nil {
 		opts.afterCopy(attempt)
 	}
 	if err := sleepContext(ctx, opts.Settle); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, f := range files {
 		after, err := statStableSource(f.path)
@@ -267,28 +264,28 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 			if errors.Is(err, fs.ErrNotExist) {
 				if opts.AllowMissing {
 					if rerr := os.Remove(f.copy); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-						return nil, "", fmt.Errorf("remove copy of vanished source: %w", rerr)
+						return nil, fmt.Errorf("remove copy of vanished source: %w", rerr)
 					}
 					continue
 				}
-				return nil, fmt.Sprintf("%s disappeared during the copy", filepath.Base(f.path)), nil
+				return nil, busy(f.path, fmt.Sprintf("%s disappeared during the copy", filepath.Base(f.path)))
 			}
-			return nil, "", fmt.Errorf("stat source: %w", err)
+			return nil, fmt.Errorf("stat source: %w", err)
 		}
 		name := filepath.Base(f.path)
 		switch {
 		case !os.SameFile(f.before, after):
-			return nil, name + " was replaced", nil
+			return nil, busy(f.path, name+" was replaced")
 		case f.before.Size() != after.Size() || f.opened.Size() != f.before.Size():
-			return nil, fmt.Sprintf("%s size %d before, %d at open, %d after", name, f.before.Size(), f.opened.Size(), after.Size()), nil
+			return nil, busy(f.path, fmt.Sprintf("%s size %d before, %d at open, %d after", name, f.before.Size(), f.opened.Size(), after.Size()))
 		case !f.before.ModTime().Equal(after.ModTime()) || !f.opened.ModTime().Equal(f.before.ModTime()):
-			return nil, fmt.Sprintf("%s modification time moved %s during the copy", name, after.ModTime().Sub(f.before.ModTime())), nil
+			return nil, busy(f.path, fmt.Sprintf("%s modification time moved %s during the copy", name, after.ModTime().Sub(f.before.ModTime())))
 		case f.n != f.before.Size():
-			return nil, fmt.Sprintf("%s copied %d of %d bytes", name, f.n, f.before.Size()), nil
+			return nil, busy(f.path, fmt.Sprintf("%s copied %d of %d bytes", name, f.n, f.before.Size()))
 		}
 		copies = append(copies, f.copy)
 	}
-	return copies, "", nil
+	return copies, nil
 }
 
 // copyStableFile copies one source. missing reports a file that vanished

@@ -364,6 +364,34 @@ func TestCopyStableFilesRetriesOnAnyFileChanging(t *testing.T) {
 	}
 }
 
+func TestCopyStableFilesBusyPathNamesLastChange(t *testing.T) {
+	src, parent := t.TempDir(), t.TempDir()
+	data := filepath.Join(src, "data")
+	current := filepath.Join(src, "CURRENT")
+	writeFile(t, data, "first")
+	writeFile(t, current, "second")
+	dir, copies, cleanup, err := CopyStableFiles(t.Context(), []string{data, current}, StableOptions{
+		Attempts: 2,
+		TempDir:  parent,
+		afterCopy: func(attempt int) {
+			if attempt == 1 {
+				writeFile(t, data, "first changed")
+			} else {
+				writeFile(t, current, "second changed")
+			}
+		},
+	})
+	var busy *SourceBusyError
+	if !errors.As(err, &busy) || busy.Path != current || busy.Attempts != 2 {
+		t.Fatalf("copy error = %v, want a busy error for the last change to %q", err, current)
+	}
+	if dir != "" || len(copies) != 0 {
+		t.Fatalf("busy copy returned %q, %v", dir, copies)
+	}
+	assertEmptyDir(t, parent)
+	cleanup()
+}
+
 func TestCopyStableFilesRejectsBadInput(t *testing.T) {
 	d := t.TempDir()
 	writeFile(t, filepath.Join(d, "x"), "x")

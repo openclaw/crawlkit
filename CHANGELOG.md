@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
+
 - Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
 
 - Honor cancellation during sidecar selection before replacing or pruning the selected file.
