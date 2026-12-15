@@ -726,10 +726,17 @@ func removePreviousBackupFiles(ctx context.Context, repo string, previous, curre
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var candidates []string
 	for target := range prior {
-		if keep[target] {
-			continue
+		if !keep[target] {
+			candidates = append(candidates, target)
 		}
+	}
+	stale, err := unretainedBackupPaths(ctx, keep, candidates)
+	if err != nil {
+		return err
+	}
+	for _, target := range stale {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

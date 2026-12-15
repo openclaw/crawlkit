@@ -713,3 +713,60 @@ func TestRecordWriterRejectsLossyNames(t *testing.T) {
 		t.Fatal("failed writes changed the previous archive")
 	}
 }
+
+func TestRefreshKeepsCiphertextThroughAlternateSpelling(t *testing.T) {
+	cfg := publicationConfig(t)
+	shard := Shard{Table: "records", Path: "data/Folder/Items.age", Rows: []string{"stored"}}
+	prior, err := WriteSnapshot(t.Context(), cfg, []Shard{shard}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := prior.Shards[0].Path
+	shard.Path = "data/folder/items.age"
+	alternate := strings.Replace(oldPath, "Folder/Items", "folder/items", 1)
+	if _, err := os.Stat(filepath.Join(cfg.Repo, alternate)); os.IsNotExist(err) {
+		t.Skip("volume distinguishes the fixture spellings")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	prior.Shards[0].Path = alternate
+	m, err := WriteSnapshot(t.Context(), cfg, []Shard{shard}, prior)
+	if err != nil || len(m.Shards) != 1 || m.Shards[0].Path != alternate {
+		t.Fatalf("refresh with an alternate hint: %+v, %v", m, err)
+	}
+	rows, err := ReadSnapshot(cfg, m)
+	if err != nil || len(rows) != 1 || string(rows[0].Plaintext) != "\"stored\"\n" {
+		t.Fatalf("read refreshed ciphertext: %+v, %v", rows, err)
+	}
+}
+
+func TestCleanupRemovesOnlyObsoleteHardLink(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(dir, "Keep.age")
+	if err := os.WriteFile(keep, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "Remove.age")
+	if err := os.Link(keep, old); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	spelling := "Keep.age"
+	if _, err := os.Lstat(filepath.Join(dir, "keep.age")); err == nil {
+		spelling = "keep.age"
+	}
+	prior := Manifest{Shards: []ShardEntry{{Path: "data/Keep.age"}, {Path: "data/Remove.age"}}}
+	next := Manifest{Shards: []ShardEntry{{Path: "data/" + spelling}}}
+	if err := removePreviousBackupFiles(t.Context(), root, prior, next); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(keep); err != nil || string(b) != "content" {
+		t.Fatalf("retained entry: %q, %v", b, err)
+	}
+	if _, err := os.Lstat(old); !os.IsNotExist(err) {
+		t.Fatalf("obsolete hard link: %v", err)
+	}
+}

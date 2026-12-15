@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Cleanup still removes obsolete hard-link names.
+
 - Restore attachments whose destination name occupies the filesystem’s full component length.
 
 - Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
