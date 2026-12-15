@@ -346,16 +346,39 @@ func ensureDBFile(path string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("stat sqlite db: %w", err)
 	}
-	// A dangling final symlink names the database to create. O_CREATE without
-	// O_TRUNC also preserves a file another opener creates after Stat.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return fmt.Errorf("create sqlite db: %w", err)
+	return createDBTarget(path)
+}
+
+// A final symlink can name a database that has yet to be created. Follow
+// that link without opening an existing database descriptor: closing an
+// unrelated descriptor for that inode can release POSIX SQLite locks.
+func createDBTarget(path string) error {
+	for depth := 0; depth <= 40; depth++ {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			return file.Close()
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("create sqlite db: %w", err)
+		}
+		if _, err := os.Stat(path); err == nil {
+			// Another opener created the file. Leave its descriptor alone.
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("stat sqlite target: %w", err)
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return fmt.Errorf("resolve sqlite target: %w", err)
+		}
+		if filepath.IsAbs(target) {
+			path = target
+		} else {
+			dir, _ := filepath.Split(path)
+			path = dir + target
+		}
 	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close sqlite db: %w", err)
-	}
-	return nil
+	return errors.New("too many symbolic links resolving sqlite file")
 }
 
 func tightenDBFilePerms(path string) error {

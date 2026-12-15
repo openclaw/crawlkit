@@ -916,3 +916,55 @@ func TestOpenCreatesRelativeDanglingDatabaseTarget(t *testing.T) {
 		t.Fatalf("database link changed: %q, %v", target, err)
 	}
 }
+
+func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("process-owned POSIX record locks")
+	}
+	ctx := context.Background()
+	if os.Getenv("CRAWLKIT_TEST_SQLITE_LOCK_READER") == "1" {
+		db, err := sql.Open("sqlite", "file:locked.db?mode=ro&_pragma=busy_timeout(0)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var n int
+		err = db.QueryRowContext(ctx, "select count(*) from retained").Scan(&n)
+		var sqliteErr *sqlite.Error
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != 5 { // SQLITE_BUSY
+			t.Fatalf("reader during exclusive transaction: %v", err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "locked.db")
+	db, err := sql.Open("sqlite", dsn(path, "_pragma=journal_mode(DELETE)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "create table retained(v); begin exclusive"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(ctx, "rollback")
+	// Simulate a competing creator reaching the exclusive-create step after
+	// the database was created and locked by this process.
+	if err := createDBTarget(path); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestDBCreationCollisionPreservesTransactionLock$")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CRAWLKIT_TEST_SQLITE_LOCK_READER=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("reader lock check: %v\n%s", err, out)
+	}
+}
