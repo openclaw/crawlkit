@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -405,7 +406,7 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 	// Copy at most the approved size plus one byte, so a source that keeps
 	// growing cannot outrun the size and space checks; the extra byte shows
 	// the growth.
-	f.n, err = copyContext(ctx, out, io.LimitReader(in, f.before.Size()+1), buffer)
+	f.n, err = copyStableBytes(ctx, out, in, buffer, f.before.Size())
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -434,7 +435,14 @@ func clearDir(dir string) error {
 	return nil
 }
 
-func copyContext(ctx context.Context, w io.Writer, r io.Reader, buf []byte) (int64, error) {
+func copyStableBytes(ctx context.Context, w io.Writer, src io.Reader, buf []byte, approved int64) (int64, error) {
+	// At the largest representable file size, adding the growth byte
+	// would wrap the limit and make the first read return EOF.
+	limit := approved
+	if limit < math.MaxInt64 {
+		limit++
+	}
+	r := io.LimitReader(src, limit)
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {

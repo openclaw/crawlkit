@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.
+
 - Report filesystem errors when checking mirror repository metadata before starting a clone or initializing a repository.
 
 - Use the native Windows entry spelling during SQLite capture rollback when the destination directory cannot be listed. Report when the previous spelling could not be recovered.
