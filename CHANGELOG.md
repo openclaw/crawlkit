@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report cancellation and Git lookup failures during write sync before an archive branch can be mistaken for a local-only branch.
+
 - Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
 
 - Report errors closing the compressed SQLite bundle before hashing or returning staged parts.

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCreateImmutableTagPreservesNonCommitObjects(t *testing.T) {
@@ -693,6 +694,98 @@ func TestTagsAtPreservesRefNames(t *testing.T) {
 	tags, err := TagsAt(ctx, opts, "HEAD")
 	if err != nil || !slices.Equal(tags, want) {
 		t.Fatalf("TagsAt = %q, %v; want %q", tags, err, want)
+	}
+}
+
+func TestSyncForWriteReturnsPostFetchLookupErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git wrapper")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	remote := filepath.Join(dir, "origin.git")
+	if err := run(ctx, "", "git", "init", "--bare", remote); err != nil {
+		t.Fatal(err)
+	}
+	seed := Options{RepoPath: filepath.Join(dir, "seed"), Remote: remote, Branch: "main"}
+	if err := EnsureRepo(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	writeTestCommit(t, ctx, seed, "one", "one", "first")
+	if err := Push(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	local := Options{RepoPath: filepath.Join(dir, "local"), Branch: "main"}
+	if err := run(ctx, "", "git", "clone", "--branch", "main", remote, local.RepoPath); err != nil {
+		t.Fatal(err)
+	}
+	old, err := ResolveCommit(ctx, local, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestCommit(t, ctx, seed, "two", "two", "second")
+	if err := Push(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	newest, err := ResolveCommit(ctx, seed, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local.Git = filepath.Join(dir, "git-wrapper")
+	script := `#!/bin/sh
+if [ "$1" = rev-parse ]; then
+	for arg do
+		if [ "$arg" = refs/remotes/origin/main ]; then
+			if [ -n "$REF_LOOKUP_STARTED" ]; then
+				: > "$REF_LOOKUP_STARTED"
+				exec sleep 30
+			fi
+			echo "lookup failed" >&2
+			exit 42
+		fi
+	done
+fi
+exec git "$@"
+`
+	if err := os.WriteFile(local.Git, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REF_LOOKUP_STARTED", "")
+	var exit *exec.ExitError
+	if err := SyncForWrite(ctx, local); !errors.As(err, &exit) || exit.ExitCode() != 42 {
+		t.Errorf("failed tracking ref lookup = %v, want exit 42", err)
+	}
+	marker := filepath.Join(dir, "started")
+	t.Setenv("REF_LOOKUP_STARTED", marker)
+	lookup, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- SyncCurrentForWrite(lookup, local) }()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("sync ended before checking the tracking ref: %v", err)
+		case <-lookup.Done():
+			t.Fatal("timed out waiting for tracking ref lookup")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled tracking ref lookup = %v", err)
+	}
+	local.Git = "git"
+	local.Branch = "unpublished"
+	if err := SyncForWrite(ctx, local); err != nil {
+		t.Fatalf("genuinely absent remote branch: %v", err)
+	}
+	for ref, want := range map[string]string{"HEAD": old, "refs/remotes/origin/main": newest} {
+		if got, err := ResolveCommit(ctx, local, ref); err != nil || got != want {
+			t.Errorf("%s = %s, %v; want %s", ref, got, err, want)
+		}
 	}
 }
 
