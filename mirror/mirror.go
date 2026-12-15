@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -44,7 +45,7 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 		if err := os.MkdirAll(filepath.Dir(opts.RepoPath), creationDirMode(opts)); err != nil {
 			return fmt.Errorf("create repo parent: %w", err)
 		}
-		if err := run(ctx, "", opts.Git, "clone", opts.Remote, opts.RepoPath); err != nil {
+		if err := run(ctx, ".", opts.Git, "clone", opts.Remote, opts.RepoPath); err != nil {
 			return err
 		}
 		if opts.DirMode != 0 {
@@ -477,24 +478,29 @@ func run(ctx context.Context, dir, git string, args ...string) error {
 	return nil
 }
 
+// Git hooks export repository paths and revision overrides. Drop these when
+// addressing a specific mirror, keeping ordinary configuration and credentials.
+func repositoryVariable(entry string) bool {
+	name, _, _ := strings.Cut(entry, "=")
+	if runtime.GOOS == "windows" {
+		name = strings.ToUpper(name)
+	}
+	switch name {
+	case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+		"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_QUARANTINE_PATH", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
+		"GIT_NAMESPACE", "GIT_PREFIX", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE":
+		return true
+	}
+	return false
+}
+
 func output(ctx context.Context, dir, git string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, git, args...)
 	if dir != "" {
 		cmd.Dir = dir
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), repositoryVariable)
 	}
-	// Git hooks export repository-local paths. Apply the caller's ordinary Git
-	// configuration and credentials while resolving repository files in Dir.
-	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		switch strings.ToUpper(name) {
-		case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
-			"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-			"GIT_QUARANTINE_PATH", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
-			"GIT_NAMESPACE", "GIT_PREFIX", "GIT_REPLACE_REF_BASE":
-			return true
-		}
-		return false
-	})
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
