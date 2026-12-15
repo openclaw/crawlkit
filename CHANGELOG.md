@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases. Cleanup still removes obsolete hard-link names.
+- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases. Pruning preserves the links and payload needed to read a retained ciphertext. Cleanup still removes obsolete hard-link names.
 
 - Restore attachments whose destination name occupies the filesystem’s full component length.
 

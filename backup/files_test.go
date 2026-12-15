@@ -837,3 +837,29 @@ func TestPruneUsesResolvedManifestAndAttachmentNames(t *testing.T) {
 		t.Fatalf("attachment directory lookup: %v, object after prune: %v", reservedErr, err)
 	}
 }
+
+func TestPruneKeepsCiphertextReadThroughLinks(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(data, "object.age")
+	if err := os.WriteFile(payload, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range [][2]string{{"object.age", "middle.age"}, {"middle.age", "selected.age"}} {
+		if err := os.Symlink(link[0], filepath.Join(data, link[1])); err != nil {
+			t.Skipf("file symlinks unavailable: %v", err)
+		}
+	}
+	if err := os.Symlink(".", filepath.Join(data, "directory.age")); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	if err := RemoveStaleShards(root, []ShardEntry{{Path: "data/directory.age/selected.age"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(data, "directory.age", "selected.age")); err != nil || string(got) != "content" {
+		t.Fatalf("retained ciphertext: %q, %v", got, err)
+	}
+}
