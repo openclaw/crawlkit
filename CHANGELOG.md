@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
+
 - Report how many files an interrupted local or historical backup restore already replaced.
 
 - Reject backup file names containing invalid UTF-8 or NUL before publishing an index that cannot restore the original path.
