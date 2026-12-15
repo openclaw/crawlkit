@@ -572,3 +572,77 @@ func TestRuntimeDatabaseParentFollowsSelectedSymlink(t *testing.T) {
 		t.Errorf("created neighboring directory: %v", err)
 	}
 }
+
+func TestDerivedPathsKeepBaseDirectoryIdentity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink and parent traversal")
+	}
+	for _, mode := range []string{"explicit", "legacy", "xdg", "home", "platform-home"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			target := filepath.Join(root, "selected")
+			child := filepath.Join(target, "child")
+			if err := os.MkdirAll(child, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(child, filepath.Join(root, "link")); err != nil {
+				t.Fatal(err)
+			}
+			clearXDGEnv(t)
+			t.Setenv("FIXTURE_CONFIG", "")
+			setTestHome(t, root)
+			configure := func(base string) App {
+				app := App{Name: "fixture"}
+				switch mode {
+				case "explicit":
+					app.BaseDir = base
+				case "legacy":
+					app.PlatformDirs, app.LegacyBaseDir = true, base
+				case "xdg":
+					app.PlatformDirs = true
+					for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
+						t.Setenv(name, base)
+					}
+				default:
+					app.PlatformDirs = mode == "platform-home"
+					setTestHome(t, base)
+				}
+				return app
+			}
+			physical := configure(target)
+			want, err := physical.DefaultPaths()
+			if mode == "legacy" {
+				want, _, err = physical.LegacyPaths()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{want.CacheDir, want.LogDir, want.ShareDir, filepath.Dir(want.ConfigPath), filepath.Dir(want.DBPath)} {
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, path := range []string{want.ConfigPath, want.DBPath} {
+				if err := os.WriteFile(path, []byte("selected"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app := configure(root + "/link/..")
+			got, err := app.DefaultPaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := app.ResolveConfigPath("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pair := range [][2]string{{resolved, want.ConfigPath}, {got.ConfigPath, want.ConfigPath}, {got.DBPath, want.DBPath}, {got.CacheDir, want.CacheDir}, {got.LogDir, want.LogDir}, {got.ShareDir, want.ShareDir}} {
+				actual, err := os.Stat(pair[0])
+				expected, wantErr := os.Stat(pair[1])
+				if err != nil || wantErr != nil || !os.SameFile(actual, expected) {
+					t.Fatalf("derived path %q selected a different entry from %q (%v, %v)", pair[0], pair[1], err, wantErr)
+				}
+			}
+		})
+	}
+}

@@ -68,7 +68,7 @@ func (a App) withDefaultBaseDir() (App, error) {
 		if err != nil {
 			return App{}, err
 		}
-		a.BaseDir = filepath.Join(home, ".config", a.Name)
+		a.BaseDir = joinUnder(home, ".config", a.Name)
 	}
 	return a, nil
 }
@@ -106,15 +106,24 @@ func (a App) LegacyPaths() (Paths, bool, error) {
 	return pathsUnder(app.LegacyBaseDir, app.Name), true, nil
 }
 
+// Retain POSIX parent components in an already selected directory. The
+// filesystem resolves a symlink in the base before the following "..".
+func joinUnder(base string, children ...string) string {
+	if runtime.GOOS != "windows" && strings.Contains("/"+base+"/", "/../") {
+		return strings.TrimRight(base, "/") + "/" + filepath.Join(children...)
+	}
+	return filepath.Join(append([]string{base}, children...)...)
+}
+
 func pathsUnder(base, name string) Paths {
 	base = ExpandHome(base)
 	return Paths{
 		BaseDir:    base,
-		ConfigPath: filepath.Join(base, "config.toml"),
-		DBPath:     filepath.Join(base, name+".db"),
-		CacheDir:   filepath.Join(base, "cache"),
-		LogDir:     filepath.Join(base, "logs"),
-		ShareDir:   filepath.Join(base, "share"),
+		ConfigPath: joinUnder(base, "config.toml"),
+		DBPath:     joinUnder(base, name+".db"),
+		CacheDir:   joinUnder(base, "cache"),
+		LogDir:     joinUnder(base, "logs"),
+		ShareDir:   joinUnder(base, "share"),
 	}
 }
 
@@ -201,17 +210,17 @@ func platformPaths(name string) (Paths, error) {
 	if err != nil {
 		return Paths{}, err
 	}
-	dataDir := filepath.Join(dataHome, name)
-	configDir := filepath.Join(configHome, name)
-	cacheDir := filepath.Join(cacheHome, name)
-	stateDir := filepath.Join(stateHome, name)
+	dataDir := joinUnder(dataHome, name)
+	configDir := joinUnder(configHome, name)
+	cacheDir := joinUnder(cacheHome, name)
+	stateDir := joinUnder(stateHome, name)
 	return Paths{
 		BaseDir:    dataDir,
-		ConfigPath: filepath.Join(configDir, "config.toml"),
-		DBPath:     filepath.Join(dataDir, name+".db"),
+		ConfigPath: joinUnder(configDir, "config.toml"),
+		DBPath:     joinUnder(dataDir, name+".db"),
 		CacheDir:   cacheDir,
-		LogDir:     filepath.Join(stateDir, "logs"),
-		ShareDir:   filepath.Join(dataDir, "share"),
+		LogDir:     joinUnder(stateDir, "logs"),
+		ShareDir:   joinUnder(dataDir, "share"),
 	}, nil
 }
 
@@ -225,22 +234,22 @@ func platformHomes() (configHome, dataHome, cacheHome, stateHome string, err err
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		appSupport := filepath.Join(home, "Library", "Application Support")
+		appSupport := joinUnder(home, "Library", "Application Support")
 		configHome = absoluteEnv("XDG_CONFIG_HOME", appSupport)
 		dataHome = absoluteEnv("XDG_DATA_HOME", appSupport)
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", filepath.Join(home, "Library", "Caches"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(home, "Library", "Caches"))
 		stateHome = absoluteEnv("XDG_STATE_HOME", appSupport)
 	case "windows":
-		localAppData := absoluteEnv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		localAppData := absoluteEnv("LOCALAPPDATA", joinUnder(home, "AppData", "Local"))
 		configHome = absoluteEnv("XDG_CONFIG_HOME", localAppData)
 		dataHome = absoluteEnv("XDG_DATA_HOME", localAppData)
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", filepath.Join(localAppData, "cache"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(localAppData, "cache"))
 		stateHome = absoluteEnv("XDG_STATE_HOME", localAppData)
 	default:
-		configHome = absoluteEnv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-		dataHome = absoluteEnv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-		cacheHome = absoluteEnv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
-		stateHome = absoluteEnv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+		configHome = absoluteEnv("XDG_CONFIG_HOME", joinUnder(home, ".config"))
+		dataHome = absoluteEnv("XDG_DATA_HOME", joinUnder(home, ".local", "share"))
+		cacheHome = absoluteEnv("XDG_CACHE_HOME", joinUnder(home, ".cache"))
+		stateHome = absoluteEnv("XDG_STATE_HOME", joinUnder(home, ".local", "state"))
 	}
 	return configHome, dataHome, cacheHome, stateHome, nil
 }
