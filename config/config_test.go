@@ -540,3 +540,11 @@ func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {
 		t.Fatal("empty app name accepted")
 	}
 }
+
+func TestExpandHomeWithTrailingSeparator(t *testing.T) {
+	home := t.TempDir()
+	setTestHome(t, home+string(filepath.Separator))
+	if got, want := ExpandHome("~/config.toml"), filepath.Join(home, "config.toml"); got != want {
+		t.Fatalf("expanded %q, want %q", got, want)
+	}
+}

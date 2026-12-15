@@ -357,5 +357,8 @@ func expandHome(path string) (string, error) {
 		return home, nil
 	}
 	// Let the filesystem resolve symlinks before any subsequent "..".
-	return home + string(filepath.Separator) + filepath.FromSlash(path[2:]), nil
+	if !os.IsPathSeparator(home[len(home)-1]) {
+		home += string(filepath.Separator)
+	}
+	return home + filepath.FromSlash(path[2:]), nil
 }
