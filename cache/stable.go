@@ -135,7 +135,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	if tmp == "" {
 		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
 	}
-	tmp, selected := stableStagePaths(tmp)
+	selected := stableStageAnchor(tmp)
 	removeDir := os.RemoveAll
 	if setupErr != nil {
 		// The stage was created, but its mode or ACL could not be established.
@@ -195,13 +195,13 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 // Bind a relative spelling to the starting directory and remember a physical
 // path for cleanup before any callbacks can change cwd or retarget a symlink.
 // A short literal spelling can still work when path expansion fails.
-func stableStagePaths(dir string) (string, string) {
+func stableStageAnchor(dir string) string {
 	if runtime.GOOS == "windows" {
-		return dir, dir
+		return dir
 	}
 	selected, err := os.Stat(dir)
 	if err != nil {
-		return dir, dir
+		return dir
 	}
 	same := func(path string) bool {
 		info, err := os.Stat(path)
@@ -217,9 +217,9 @@ func stableStagePaths(dir string) (string, string) {
 	}
 	physical, err := filepath.EvalSymlinks(dir)
 	if err == nil && same(physical) {
-		return dir, physical
+		return physical
 	}
-	return dir, dir
+	return dir
 }
 
 // Keep the literal prefix when the expanded path would make any copy unusable.

@@ -125,3 +125,33 @@ func TestStableCopyThroughShortAliasOfDeepDirectory(t *testing.T) {
 	cleanup()
 	assertEmptyDir(t, dir)
 }
+
+func TestStableCopyWithLongMemberFromDeepWorkingDirectory(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := base
+	for len(cwd) < 800 {
+		cwd = filepath.Join(cwd, strings.Repeat("d", 80))
+	}
+	cwd = filepath.Join(cwd, strings.Repeat("e", 900-len(cwd)-1))
+	if err := os.MkdirAll(filepath.Join(cwd, "copies"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+	name := strings.Repeat("s", 160)
+	writeFile(t, name, "saved")
+	path, cleanup, err := CopyStable(t.Context(), name, StableOptions{TempDir: "copies"})
+	defer cleanup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "saved" {
+		t.Fatalf("reopen = %q, %v", data, err)
+	}
+	t.Chdir(base)
+	cleanup()
+	assertEmptyDir(t, filepath.Join(cwd, "copies"))
+}
