@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func TestOpenRejectsNewerVersionBeforeSchema(t *testing.T) {
@@ -615,5 +617,50 @@ func TestReadOnlyPreservesModeWithURIFragments(t *testing.T) {
 				t.Fatalf("write error = %v, want read-only rejection", err)
 			}
 		})
+	}
+}
+
+func TestEnsureSchemaVersionDoesNotOverwriteConcurrentUpgrade(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "schema.db")
+	older, err := Open(ctx, Options{Path: path, SchemaVersion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer older.Close()
+	newer, err := Open(ctx, Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newer.Close()
+	conn, err := older.DB().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upgraded bool
+	var upgradeErr error
+	err = conn.Raw(func(driverConn any) error {
+		return driverConn.(sqlite.AuthorizerRegisterer).RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, operation, _, _, _ string) sqlite.AuthorizerReturnCode {
+			if !upgraded && action == sqlite.AuthTransaction && operation == "BEGIN" {
+				upgraded = true
+				// Advance the other connection just before the older writer's transaction starts.
+				upgradeErr = newer.EnsureSchemaVersion(ctx, 3)
+			}
+			return sqlite.AuthorizerOK
+		})
+	})
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = older.EnsureSchemaVersion(ctx, 2)
+	if !upgraded || upgradeErr != nil {
+		t.Fatalf("concurrent upgrade reached=%v, error=%v", upgraded, upgradeErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "newer than supported") {
+		t.Errorf("older upgrade returned %v", err)
+	}
+	if got, err := newer.SchemaVersion(ctx); err != nil || got != 3 {
+		t.Errorf("schema version = %d, %v; want 3", got, err)
 	}
 }

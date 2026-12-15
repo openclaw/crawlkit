@@ -155,20 +155,20 @@ func (s *Store) EnsureSchemaVersion(ctx context.Context, version int) error {
 	if version <= 0 {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, `create table if not exists schema_migrations(version integer not null)`); err != nil {
-		return fmt.Errorf("ensure schema_migrations: %w", err)
-	}
-	current, err := s.SchemaVersion(ctx)
-	if err != nil {
-		return err
-	}
-	if current > version {
-		return fmt.Errorf("database schema version %d is newer than supported version %d", current, version)
-	}
-	if current == version {
-		return nil
-	}
 	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `create table if not exists schema_migrations(version integer not null)`); err != nil {
+			return fmt.Errorf("ensure schema_migrations: %w", err)
+		}
+		var current int
+		if err := tx.QueryRowContext(ctx, schemaVersionQuery).Scan(&current); err != nil {
+			return err
+		}
+		if current > version {
+			return fmt.Errorf("database schema version %d is newer than supported version %d", current, version)
+		}
+		if current == version {
+			return nil
+		}
 		if _, err := tx.ExecContext(ctx, `delete from schema_migrations`); err != nil {
 			return fmt.Errorf("clear schema version: %w", err)
 		}
@@ -179,6 +179,8 @@ func (s *Store) EnsureSchemaVersion(ctx context.Context, version int) error {
 	})
 }
 
+const schemaVersionQuery = `select coalesce(max(version), 0) from schema_migrations`
+
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var exists int
 	if err := s.db.QueryRowContext(ctx, `select count(*) from sqlite_master where type = 'table' and name = 'schema_migrations'`).Scan(&exists); err != nil {
@@ -188,7 +190,7 @@ func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	var version int
-	err := s.db.QueryRowContext(ctx, `select coalesce(max(version), 0) from schema_migrations`).Scan(&version)
+	err := s.db.QueryRowContext(ctx, schemaVersionQuery).Scan(&version)
 	return version, err
 }
 

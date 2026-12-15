@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep concurrent schema version updates from overwriting a newer version with an older one.
+
 - Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten.
 
 - Report how many files an interrupted local or historical backup restore already replaced.
