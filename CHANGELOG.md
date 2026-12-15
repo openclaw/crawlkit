@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
+
 - Preserve the previous snapshot when manifest text contains invalid UTF-8 that would change a name, path, or map key during JSON encoding.
 
 - Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.

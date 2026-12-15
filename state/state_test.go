@@ -481,3 +481,49 @@ func TestDefaultAdapterSetNeedsNoSelect(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestEnsureSchemaOwnsPersistentIndex(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		table, stamp string
+		ensure       func(context.Context, execQuerier) error
+	}{
+		{"sync_state", "updated_at", EnsureSchema},
+		{"sync_scoped_state", "updated_at", EnsureScopedSchema},
+		{"sync_cursor_state", "synced_at", EnsureCursorSchema},
+	} {
+		for _, shadowColumn := range []string{tc.stamp, "other"} {
+			t.Run(tc.table+"/"+shadowColumn, func(t *testing.T) {
+				db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "state.db")))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				conn, err := db.Conn(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				if _, err := conn.ExecContext(ctx, "create temp table "+tc.table+"("+shadowColumn+" text)"); err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					if err := tc.ensure(ctx, conn); err != nil {
+						t.Fatal(err)
+					}
+				}
+				index := "idx_" + tc.table + "_" + tc.stamp
+				for _, schema := range []string{"main", "temp"} {
+					var found bool
+					query := "select exists(select 1 from " + schema + ".sqlite_schema where type='index' and name=? and tbl_name=?)"
+					if err := conn.QueryRowContext(ctx, query, index, tc.table).Scan(&found); err != nil {
+						t.Fatal(err)
+					}
+					if found != (schema == "main") {
+						t.Errorf("%s.%s exists = %v", schema, index, found)
+					}
+				}
+			})
+		}
+	}
+}

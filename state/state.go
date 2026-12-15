@@ -16,7 +16,7 @@ create table if not exists sync_state (
   updated_at text not null,
   primary key (source_name, entity_type, entity_id)
 );
-create index if not exists idx_sync_state_updated_at on sync_state(updated_at desc);
+create index if not exists main.idx_sync_state_updated_at on sync_state(updated_at desc);
 `
 
 type Store struct {
