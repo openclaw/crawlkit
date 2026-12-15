@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change.
+
 - Keep stable cache copy paths and their cleanup usable after the caller changes working directory.
 
 - Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.

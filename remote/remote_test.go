@@ -774,6 +774,86 @@ func TestDefaultSQLiteBundleChunkSizeMatchesRemoteUploadLimit(t *testing.T) {
 	}
 }
 
+func TestSQLiteBundleWorkDirSurvivesWorkingDirectoryChange(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		build func(context.Context, SQLiteBundleBuildOptions) (SQLiteBundleBuild, error)
+	}{
+		{"mutable", BuildGzipSQLiteBundle},
+		{"snapshot", BuildSnapshotGzipSQLiteBundle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			t.Chdir(base)
+			if err := os.Mkdir("work", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("archive.db", []byte("nonempty archive"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bundle, err := tc.build(t.Context(), SQLiteBundleBuildOptions{App: "example", Archive: "archive",
+				SourcePath: "archive.db", WorkDir: "work", ChunkSize: 7})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer bundle.Cleanup()
+			t.Chdir(t.TempDir())
+			compressed, err := os.ReadFile(bundle.CompressedPath)
+			if err != nil {
+				t.Error(err)
+			}
+			var parts []byte
+			for _, part := range bundle.Parts {
+				data, err := os.ReadFile(part.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				parts = append(parts, data...)
+			}
+			if !bytes.Equal(parts, compressed) || len(parts) == 0 {
+				t.Fatal("parts did not reconstruct the compressed file")
+			}
+			bundle.Cleanup()
+			if entries, err := os.ReadDir(filepath.Join(base, "work")); err != nil || len(entries) != 0 {
+				t.Errorf("cleanup left %d entries: %v", len(entries), err)
+			}
+		})
+	}
+}
+
+func TestSQLiteBundleUsesLiteralWorkDirectory(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent components")
+	}
+	base := t.TempDir()
+	child := filepath.Join(base, "actual", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	if err := os.Symlink(child, "link"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("archive.db", []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := BuildGzipSQLiteBundle(t.Context(), SQLiteBundleBuildOptions{
+		App: "example", Archive: "archive", SourcePath: "archive.db", WorkDir: "link/..",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bundle.Cleanup()
+	got, err := os.Stat(filepath.Dir(filepath.Dir(bundle.CompressedPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(filepath.Dir(child))
+	if err != nil || !os.SameFile(got, want) {
+		t.Fatalf("work directory resolved to %s: %v", bundle.CompressedPath, err)
+	}
+}
+
 func TestBuildSQLiteBundleOwnsCounts(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "archive.db")
 	if err := os.WriteFile(source, []byte("source"), 0o600); err != nil {
