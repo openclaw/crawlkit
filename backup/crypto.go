@@ -138,6 +138,9 @@ func publishIdentity(path, secret, recipient string, profile CryptoProfile) (str
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
+	if err := file.Chmod(0o600); err != nil {
+		return "", err
+	}
 	if _, err := file.WriteString(secret + "\n"); err != nil {
 		return "", err
 	}
