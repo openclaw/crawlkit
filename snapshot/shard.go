@@ -67,6 +67,9 @@ func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, tab
 			if err != nil {
 				return TableManifest{}, fmt.Errorf("filter table %s: %w", table, err)
 			}
+			if err := ctx.Err(); err != nil {
+				return TableManifest{}, err
+			}
 			if !keep {
 				continue
 			}
@@ -75,6 +78,9 @@ func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, tab
 			keep, err := filterTx(ctx, tx, table, row)
 			if err != nil {
 				return TableManifest{}, fmt.Errorf("filter table %s in export transaction: %w", table, err)
+			}
+			if err := ctx.Err(); err != nil {
+				return TableManifest{}, err
 			}
 			if !keep {
 				continue

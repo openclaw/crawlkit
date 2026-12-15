@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop snapshot export before the next filter or row encoder when a filter cancels its context.
+
 - Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
 
 - Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
