@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,5 +110,58 @@ func TestSnapshotSQLitePreservesLaterSourceLink(t *testing.T) {
 	entries, err := os.ReadDir(dest)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("refused capture left unexpected entries: %v, %v", entries, err)
+	}
+}
+
+func TestSnapshotSQLiteMatchesFoldedDirectoryLinkEntries(t *testing.T) {
+	for _, tc := range []struct {
+		lookup string
+		used   bool
+	}{{"ACCESS", false}, {"DB-WAL", true}} {
+		t.Run(tc.lookup, func(t *testing.T) {
+			sourceDir, dest := t.TempDir(), t.TempDir()
+			writeFile(t, filepath.Join(sourceDir, "input"), "original")
+			prior := filepath.Join(dest, "db-wal")
+			if err := os.Symlink(sourceDir, prior); err != nil {
+				t.Fatal(err)
+			}
+			access := filepath.Join(dest, "access")
+			if err := unix.Linkat(unix.AT_FDCWD, prior, unix.AT_FDCWD, access, 0); err != nil {
+				t.Fatal(err)
+			}
+			source := filepath.Join(dest, tc.lookup, "input")
+			_, lookupErr := os.Stat(source)
+			if lookupErr != nil && !os.IsNotExist(lookupErr) {
+				t.Fatal(lookupErr)
+			}
+			snap, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dest, Name: "db"})
+			switch {
+			case lookupErr != nil:
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("missing source lookup returned %v", err)
+				}
+			case tc.used:
+				if err == nil || !strings.Contains(err.Error(), "would replace directory link") {
+					t.Fatalf("expected a used directory link refusal: %v", err)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(snap.Path); err != nil || string(data) != "original" {
+					t.Fatalf("reopen capture: %q, %v", data, err)
+				}
+			}
+			if _, err := os.Readlink(access); err != nil {
+				t.Fatalf("independent source link changed: %v", err)
+			}
+			if lookupErr != nil || tc.used {
+				if _, err := os.Readlink(prior); err != nil {
+					t.Fatalf("refusal removed original link: %v", err)
+				}
+			} else if _, err := os.Lstat(prior); !os.IsNotExist(err) {
+				t.Fatalf("stale output link: %v", err)
+			}
+		})
 	}
 }

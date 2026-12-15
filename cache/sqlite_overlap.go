@@ -282,6 +282,9 @@ func sameSQLiteEntry(a, b, stage string) (bool, error) {
 	if knownA && knownB {
 		return true, nil
 	}
+	if same, known, probeErr := stagedSQLiteNameMatch(stage, an, bn); known || probeErr != nil {
+		return same, probeErr
+	}
 	if err != nil {
 		return false, err
 	}
