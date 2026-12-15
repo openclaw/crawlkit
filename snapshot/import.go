@@ -191,16 +191,14 @@ func ImportIncremental(ctx context.Context, opts IncrementalImportOptions) (Mani
 // identifiers. A selected identity is checked against the whole manifest, so
 // a replacement cannot silently affect an alias skipped by an incremental plan.
 func checkSQLiteTableNames(tables []TableManifest, selection map[string]bool) error {
-	seen := make(map[string]string)
+	seen := make(sqliteTableNames)
 	for _, table := range tables {
-		key := sqlident.Key(table.Name)
-		if selection != nil && !selection[key] {
+		if selection != nil && !selection[sqlident.Key(table.Name)] {
 			continue
 		}
-		if prior, exists := seen[key]; exists {
-			return fmt.Errorf("table names %q and %q select the same SQLite table", prior, table.Name)
+		if err := seen.add(table.Name); err != nil {
+			return err
 		}
-		seen[key] = table.Name
 	}
 	return nil
 }
