@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -280,18 +281,19 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	if err != nil {
 		return ShardEntry{}, err
 	}
-	oldEntry, hasOldEntry := old.logicalEntry(table, rel, hash, claimed)
-	if reuseEncrypted && hasOldEntry {
-		target, err := ResolveShardPath(cfg.Repo, oldEntry.Path)
-		if err != nil {
-			return ShardEntry{}, err
-		}
-		if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() &&
-			verifiedStoredPayload(ctx, cfg, target, hash, int64(len(plaintext))) {
-			oldEntry.Table = table
-			oldEntry.Rows = rows
-			oldEntry.Bytes = info.Size()
-			return oldEntry, nil
+	if reuseEncrypted {
+		for oldEntry := range old.logicalEntries(table, rel, hash, claimed) {
+			target, err := ResolveShardPath(cfg.Repo, oldEntry.Path)
+			if err != nil {
+				return ShardEntry{}, err
+			}
+			if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() &&
+				verifiedStoredPayload(ctx, cfg, target, hash, int64(len(plaintext))) {
+				oldEntry.Table = table
+				oldEntry.Rows = rows
+				oldEntry.Bytes = info.Size()
+				return oldEntry, nil
+			}
 		}
 	}
 	var generation [16]byte
@@ -324,25 +326,35 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	return ShardEntry{Table: table, Path: targetRel, Rows: rows, SHA256: hash, Bytes: int64(len(encrypted))}, nil
 }
 
-func (m Manifest) logicalEntry(table, rel, hash string, claimed map[string]bool) (ShardEntry, bool) {
-	if entry, ok := m.Entry(rel); ok && entry.SHA256 == hash && !claimed[entry.Path] {
-		return entry, true
-	}
-	legacy := versionedShardPath(rel, hash)
-	prefix := strings.TrimSuffix(legacy, ".age") + "-"
-	for _, entry := range m.Shards {
-		if entry.SHA256 != hash || claimed[entry.Path] {
-			continue
+// Prefer the original table when a legacy unversioned object and generated
+// objects share a logical path. An unversioned object can also survive a rename.
+func (m Manifest) logicalEntries(table, rel, hash string, claimed map[string]bool) iter.Seq[ShardEntry] {
+	return func(yield func(ShardEntry) bool) {
+		unversioned, found := m.Entry(rel)
+		canUse := found && unversioned.SHA256 == hash && !claimed[rel]
+		if canUse && unversioned.Table == table && !yield(unversioned) {
+			return
 		}
-		suffix, generated := strings.CutPrefix(entry.Path, prefix)
-		generation := strings.TrimSuffix(suffix, ".age")
-		_, hexErr := hex.DecodeString(generation)
-		if entry.Table == table && (entry.Path == legacy ||
-			(generated && strings.HasSuffix(suffix, ".age") && len(generation) == 32 && hexErr == nil && strings.ToLower(generation) == generation)) {
-			return entry, true
+		legacy := versionedShardPath(rel, hash)
+		prefix := strings.TrimSuffix(legacy, ".age") + "-"
+		for _, entry := range m.Shards {
+			if entry.Table != table || entry.SHA256 != hash || claimed[entry.Path] {
+				continue
+			}
+			suffix, generated := strings.CutPrefix(entry.Path, prefix)
+			generation := strings.TrimSuffix(suffix, ".age")
+			_, hexErr := hex.DecodeString(generation)
+			if entry.Path == legacy || (generated && strings.HasSuffix(suffix, ".age") &&
+				len(generation) == 32 && hexErr == nil && strings.ToLower(generation) == generation) {
+				if !yield(entry) {
+					return
+				}
+			}
+		}
+		if canUse && unversioned.Table != table {
+			yield(unversioned)
 		}
 	}
-	return ShardEntry{}, false
 }
 
 func versionedShardPath(rel, hash string) string {

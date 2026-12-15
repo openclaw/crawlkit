@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -320,16 +322,16 @@ func TestLogicalEntryAcceptsLegacyAndGeneratedPaths(t *testing.T) {
 	for _, physical := range []string{rel, legacy, generated} {
 		entry := ShardEntry{Table: "messages", Path: physical, SHA256: hash}
 		manifest := Manifest{Shards: []ShardEntry{entry}}
-		if got, ok := manifest.logicalEntry("messages", rel, hash, nil); !ok || got != entry {
+		if got := slices.Collect(manifest.logicalEntries("messages", rel, hash, nil)); !slices.Equal(got, []ShardEntry{entry}) {
 			t.Fatalf("logical lookup failed for %q", physical)
 		}
-		if _, ok := manifest.logicalEntry("messages", "data/messages/02.jsonl.gz.age", hash, nil); ok {
+		if len(slices.Collect(manifest.logicalEntries("messages", "data/messages/02.jsonl.gz.age", hash, nil))) != 0 {
 			t.Fatalf("different logical shard matched %q", physical)
 		}
 	}
 	for _, suffix := range []string{strings.Repeat("A", 32), strings.Repeat("g", 32), "a", strings.Repeat("a", 32) + "/other"} {
 		manifest := Manifest{Shards: []ShardEntry{{Table: "messages", Path: strings.TrimSuffix(legacy, ".age") + "-" + suffix + ".age", SHA256: hash}}}
-		if _, ok := manifest.logicalEntry("messages", rel, hash, nil); ok {
+		if len(slices.Collect(manifest.logicalEntries("messages", rel, hash, nil))) != 0 {
 			t.Fatalf("invalid generated suffix accepted: %q", suffix)
 		}
 	}
@@ -423,6 +425,62 @@ func TestRefreshRepeatedLogicalShard(t *testing.T) {
 				if !physical[entry.Path] {
 					t.Fatal("refresh replaced an unchanged physical shard")
 				}
+			}
+		})
+	}
+}
+
+func TestRefreshRepeatedShardWithMissingObject(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			shard := Shard{Table: "messages", Path: "data/messages.age", Rows: []string{"same"}}
+			input := []Shard{shard, shard}
+			before, err := WriteSnapshot(t.Context(), cfg, input, Manifest{})
+			profileOK(t, err)
+			profileOK(t, os.Remove(filepath.Join(cfg.Repo, before.Shards[0].Path)))
+			after, err := WriteSnapshot(t.Context(), cfg, input, before)
+			profileOK(t, err)
+			if _, ok := after.Entry(before.Shards[1].Path); !ok {
+				t.Fatal("repair replaced the healthy duplicate")
+			}
+			rows, err := ReadSnapshot(cfg, after)
+			profileOK(t, err)
+			if len(rows) != 2 || rows[0].Entry.Path == rows[1].Entry.Path {
+				t.Fatal("repair did not restore both physical objects")
+			}
+		})
+	}
+}
+
+func TestRefreshPrefersSameTableOverLegacyRename(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			first := Shard{Table: "a", Path: "data/shared.age", Rows: []int{7}}
+			second := first
+			second.Table = "b"
+			input := []Shard{first, second}
+			prior, err := WriteSnapshot(t.Context(), cfg, input, Manifest{})
+			profileOK(t, err)
+			for i, entry := range prior.Shards {
+				if entry.Table == second.Table {
+					profileOK(t, os.Rename(filepath.Join(cfg.Repo, entry.Path), filepath.Join(cfg.Repo, second.Path)))
+					prior.Shards[i].Path = second.Path
+				}
+			}
+			sort.Slice(prior.Shards, func(i, j int) bool { return prior.Shards[i].Path < prior.Shards[j].Path })
+			profileOK(t, writeManifest(t.Context(), cfg.Repo, prior))
+			files := publishedFiles(t, cfg.Repo)
+			_, err = WriteSnapshot(t.Context(), cfg, input, prior)
+			profileOK(t, err)
+			if !reflect.DeepEqual(files, publishedFiles(t, cfg.Repo)) {
+				t.Fatal("unchanged mixed legacy and generated shards were republished")
+			}
+			renamed, err := WriteShard(cfg, prior, "renamed", second.Path, []byte("7\n"), 1, true)
+			profileOK(t, err)
+			if renamed.Path != second.Path || renamed.Table != "renamed" {
+				t.Fatal("unversioned ciphertext was not reused for a table rename")
 			}
 		})
 	}
