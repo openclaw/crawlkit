@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
+
 - Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
 
 - Reject backup names and manifest fields that JSON would change during encoding, preserving existing archives on invalid UTF-8 input.
