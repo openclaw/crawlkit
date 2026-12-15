@@ -30,41 +30,47 @@ func checkSQLiteBundleNames(source, destination, name string) error {
 // A missing input sidecar can name a future destination through a dangling
 // link. Probe each spelling in the populated staging directory so both
 // native filename aliases and optional output sidecars are accounted for.
-func checkSQLiteAbsentSidecars(source, target, staged string, inputs map[string]os.FileInfo) error {
+func checkSQLiteAbsentSidecars(source, target, staged, stage string, inputs map[string]os.FileInfo) error {
 	targetDir, _ := filepath.Split(target)
 	stageDir, _ := filepath.Split(staged)
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if inputs[suffix] != nil {
 			continue
 		}
-		if err := checkDanglingSQLiteSidecar(source+suffix, stageDir, targetDir); err != nil {
+		if err := checkDanglingSQLiteSidecar(source+suffix, stageDir, targetDir, stage); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir string) error {
+func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir, stage string) error {
 	path := sidecar
 	for links := 0; links <= 255; links++ {
+		info, err := os.Lstat(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		// Promotion can replace an intermediate dangling symlink itself,
 		// even when its final target is outside the destination.
 		parent, leaf := filepath.Split(path)
 		if candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf)); err == nil && candidate.Mode().IsRegular() {
-			same, err := sameSQLiteDir(parent, targetDir)
+			prior, err := os.Lstat(pathjoin.Under(targetDir, leaf))
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
-			if same {
-				return fmt.Errorf("sqlite snapshot destination would create source sidecar %q through %q", sidecar, path)
+			if info == nil && prior == nil || info != nil && prior != nil && os.SameFile(info, prior) {
+				same, err := sqliteParentContainsStage(parent, targetDir, stage)
+				if err != nil {
+					return err
+				}
+				if same {
+					return fmt.Errorf("sqlite snapshot destination would create source sidecar %q through %q", sidecar, path)
+				}
 			}
 		}
-		info, err := os.Lstat(path)
-		if os.IsNotExist(err) {
+		if info == nil || info.Mode()&os.ModeSymlink == 0 {
 			return nil
-		}
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return err
 		}
 		path, err = sqliteLinkTarget(path)
 		if err != nil {
@@ -72,6 +78,27 @@ func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir string) error {
 		}
 	}
 	return fmt.Errorf("too many sqlite snapshot source links at %q", path)
+}
+
+// A searchable directory may deny metadata on itself. The unique staging
+// child still identifies the directory for the duration of this capture.
+func sqliteParentContainsStage(parent, destination, stage string) (bool, error) {
+	same, err := sameSQLiteDir(parent, destination)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		return same, err
+	}
+	child, err := os.Lstat(pathjoin.Under(parent, filepath.Base(stage)))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	owned, err := os.Lstat(stage)
+	return err == nil && os.SameFile(child, owned), err
 }
 
 func sqliteLinkTarget(path string) (string, error) {

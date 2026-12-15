@@ -55,6 +55,28 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(dst, "copy.db-wal")); !os.IsNotExist(err) {
 			t.Fatalf("stale destination sidecar: %v", err)
 		}
+		// The intermediate link uses the planned output name in a different
+		// directory. The absent destination proves it cannot replace the link.
+		other := filepath.Join(base, "other")
+		dangling := filepath.Join(guarded, "source")
+		snap, err = SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: dangling, DestinationDir: other, Name: "copy.db"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body, err := os.ReadFile(snap.Path); err != nil || string(body) != "database" {
+			t.Fatalf("independent dangling input: %q, %v", body, err)
+		}
+		if _, err := os.Stat(dangling + "-wal"); !os.IsNotExist(err) {
+			t.Fatalf("independent source WAL became readable: %v", err)
+		}
+		// Both leaf lookups now see a missing entry; only the destination
+		// contains the owned staging directory.
+		if _, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: dangling, DestinationDir: other, Name: "missing"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dangling + "-wal"); !os.IsNotExist(err) {
+			t.Fatalf("absent endpoint became readable: %v", err)
+		}
 		return
 	}
 
@@ -78,6 +100,13 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(guarded, "ordinary"), filepath.Join(dst, "copy.db-wal")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(guarded, "source"), "database")
+	if err := os.Symlink("copy.db", filepath.Join(guarded, "source-wal")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(guarded, "copy.db")); err != nil {
 		t.Fatal(err)
 	}
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-metadata (literal %q))", guarded)

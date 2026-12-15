@@ -129,7 +129,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 			result.SizeBytes += size
 		}
 	}
-	if err := checkSQLiteAbsentSidecars(source, result.Path, stagedPath, inputs); err != nil {
+	if err := checkSQLiteAbsentSidecars(source, result.Path, stagedPath, stage, inputs); err != nil {
 		return SQLiteSnapshot{}, err
 	}
 	if err := checkSQLiteSourceEntries(source, opts.DestinationDir, result.Path, inputs); err != nil {
