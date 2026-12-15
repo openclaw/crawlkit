@@ -115,3 +115,20 @@ func (requireAPI) ErrorIs(t *testing.T, err, target error) {
 		t.Fatalf("expected error %v to match %v", err, target)
 	}
 }
+
+func TestRankingPutsNaNAfterOrderedScores(t *testing.T) {
+	items := []Scored[string]{{"low", 0}, {"nan-b", math.NaN()}, {"high", 1}, {"nan-a", math.NaN()}}
+	top := TopK(items, 1, nil)
+	if len(top) != 1 || top[0].Item != "high" {
+		t.Fatalf("top result = %+v", top)
+	}
+	ranked := TopK(items, len(items), func(a, b string) bool { return a < b })
+	if ranked[2].Item != "nan-a" || ranked[3].Item != "nan-b" {
+		t.Fatalf("tie order = %+v", ranked)
+	}
+	id := func(s string) string { return s }
+	fused := ReciprocalRankFusion([][]string{{"b", "a"}, {"ordered"}}, []func(string) string{id, id}, []float64{math.NaN(), 1}, 60)
+	if fused[0].Item != "ordered" || fused[1].Item != "b" || fused[2].Item != "a" {
+		t.Fatalf("fused order = %+v", fused)
+	}
+}

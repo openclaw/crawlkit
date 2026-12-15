@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -81,8 +82,8 @@ func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool)
 	}
 	sorted := append([]Scored[T](nil), items...)
 	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].Score != sorted[j].Score {
-			return sorted[i].Score > sorted[j].Score
+		if order := cmp.Compare(sorted[i].Score, sorted[j].Score); order != 0 {
+			return order > 0
 		}
 		if tieLess == nil {
 			return false
@@ -134,8 +135,8 @@ func ReciprocalRankFusion[T any](rankings [][]T, ids []func(T) string, weights [
 		out = append(out, *acc)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].entry.Score != out[j].entry.Score {
-			return out[i].entry.Score > out[j].entry.Score
+		if order := cmp.Compare(out[i].entry.Score, out[j].entry.Score); order != 0 {
+			return order > 0
 		}
 		return out[i].order < out[j].order
 	})
