@@ -146,7 +146,15 @@ func PullCurrent(ctx context.Context, opts Options) error {
 	}
 	if !remoteExists {
 		trackedRemote, err := output(ctx, opts.RepoPath, opts.Git, "config", "--get", "branch."+opts.Branch+".remote")
-		if err == nil && strings.TrimSpace(trackedRemote) == "origin" {
+		if err != nil {
+			// git config --get returns status 1 for a missing key.
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && exit.ExitCode() == 1 {
+				return nil
+			}
+			return fmt.Errorf("read tracking remote: %w\n%s", err, strings.TrimSpace(trackedRemote))
+		}
+		if strings.TrimSpace(trackedRemote) == "origin" {
 			return fmt.Errorf("tracked remote branch origin/%s is missing", opts.Branch)
 		}
 		return nil
