@@ -282,6 +282,9 @@ func validateSQLitePath(path string) error {
 // Confirm a failed optional lookup relative to its directory. A long full
 // pathname alone does not establish that a WAL or SHM entry is absent.
 func absentLongSidecar(path string, lookupErr error) bool {
+	if exceedsSidecarComponentLimit(path, lookupErr) {
+		return true
+	}
 	tooLong := func(err error) bool {
 		// Win32 reports ERROR_FILENAME_EXCED_RANGE for this lookup.
 		return errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(206)))
