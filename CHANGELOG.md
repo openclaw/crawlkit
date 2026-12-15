@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve caller-owned logging attributes when a progress tracker reports a failure.
+
 - Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
 
 - Recognize wrapped and joined pointer forms of output usage errors.

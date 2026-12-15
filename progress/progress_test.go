@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -132,5 +133,19 @@ func TestTrackerAddSaturatesWithoutOverflow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestFinishPreservesCallerAttributeStorage(t *testing.T) {
+	var out bytes.Buffer
+	tracker := New(testLogger(&out), Options{Name: "import"})
+	attrs := []any{"phase", "read", "batch", 3}
+	want := slices.Clone(attrs)
+	tracker.Finish(errors.New("stopped"), attrs[:2]...)
+	if !slices.Equal(attrs, want) {
+		t.Fatalf("caller attributes changed to %v", attrs)
+	}
+	if line := out.String(); !strings.Contains(line, "phase=read") || !strings.Contains(line, "err=stopped") {
+		t.Fatalf("missing final attributes in %s", line)
 	}
 }
