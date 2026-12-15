@@ -4,8 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
 const ScopedSchema = `
@@ -242,10 +243,19 @@ func normalizeCursorMapping(mapping CursorMapping) (CursorMapping, error) {
 }
 
 func validateIdentifiers(values ...string) error {
-	for _, value := range values {
-		if strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\"\x00") {
+	columns := make(map[string]bool, len(values))
+	for i, value := range values {
+		if _, err := sqlident.Quote(value); err != nil {
 			return fmt.Errorf("invalid sync state identifier %q", value)
 		}
+		if i == 0 { // Table names occupy a separate namespace.
+			continue
+		}
+		key := sqlident.Key(value)
+		if columns[key] {
+			return fmt.Errorf("duplicate sync state column %q", value)
+		}
+		columns[key] = true
 	}
 	return nil
 }

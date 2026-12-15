@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject mapped sync-state fields that refer to the same SQLite column before storing a cursor.
 - Reject repeated SQLite tables in snapshot export requests before writing a pack.
 
 - Reject repeated JSON fields in snapshot rows before callbacks receive values with earlier fields silently discarded.
