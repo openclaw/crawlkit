@@ -92,11 +92,11 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
 	}
-	// Preserve the historical return spelling when it still names this capture.
-	// A lexical join can skip a symlink before a parent component.
+	// Preserve the historical spelling only in the selected directory.
+	// A neighboring symlink could read the same bytes but unlink a different entry.
 	if clean := filepath.Join(opts.CacheDir, leaf); clean != target {
-		original, err := os.Stat(target)
-		if alternate, altErr := os.Stat(clean); err == nil && altErr == nil && os.SameFile(original, alternate) {
+		original, err := os.Stat(opts.CacheDir)
+		if alternate, altErr := os.Stat(filepath.Dir(clean)); err == nil && altErr == nil && os.SameFile(original, alternate) {
 			target = clean
 		}
 	}

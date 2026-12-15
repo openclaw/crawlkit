@@ -113,3 +113,28 @@ func TestSnapshotFileRetainsUsableRelativeSpelling(t *testing.T) {
 		t.Fatalf("read relative capture: %q, %v", got, err)
 	}
 }
+
+func TestSnapshotFileReturnsItsOwnDirectoryEntry(t *testing.T) {
+	spelled, selected, neighbor := cacheDirectoryThroughParent(t)
+	source := filepath.Join(t.TempDir(), "input")
+	writeFile(t, source, "captured")
+	leaf := "19700101T000000Z-input"
+	capture := filepath.Join(selected, leaf)
+	other := filepath.Join(neighbor, leaf)
+	if err := os.Symlink(capture, other); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: spelled, Now: func() time.Time { return time.Unix(0, 0) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(snap.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(capture); !os.IsNotExist(err) {
+		t.Fatalf("capture remains after removing its reported path: %v", err)
+	}
+	if got, err := os.Readlink(other); err != nil || got != capture {
+		t.Fatalf("neighbor link changed: %q, %v", got, err)
+	}
+}
