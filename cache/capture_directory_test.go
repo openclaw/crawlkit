@@ -84,3 +84,32 @@ func TestSnapshotFileThroughShortAliasOfDeepDirectory(t *testing.T) {
 		t.Fatalf("destination entries: %v, %v", entries, err)
 	}
 }
+
+func TestSnapshotFileRetainsUsableRelativeSpelling(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX parent traversal")
+	}
+	base := t.TempDir()
+	actual := filepath.Join(base, "actual")
+	for _, name := range []string{"child", "cache"} {
+		if err := os.MkdirAll(filepath.Join(actual, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(actual, filepath.Join(base, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	writeFile(t, "input", "captured")
+	snap, err := SnapshotFile(SnapshotOptions{SourcePath: "input", CacheDir: "alias/child/../cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel("alias/cache", snap.Path)
+	if err != nil || rel != filepath.Base(snap.Path) {
+		t.Fatalf("relative capture name: %q, %v", rel, err)
+	}
+	if got, err := os.ReadFile(snap.Path); err != nil || string(got) != "captured" {
+		t.Fatalf("read relative capture: %q, %v", got, err)
+	}
+}

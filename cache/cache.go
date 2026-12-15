@@ -25,24 +25,6 @@ type Snapshot struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// When a parent denies metadata access, child lookups can still succeed. Keep
-// the literal traversal unless the cleaned spelling selects the same directory.
-func captureDirectory(dir string) (string, error) {
-	resolved, err := pathjoin.ResolveDir(dir)
-	if !errors.Is(err, os.ErrPermission) {
-		return resolved, err
-	}
-	literal, statErr := os.Stat(dir)
-	if statErr != nil {
-		return "", err
-	}
-	clean := filepath.Clean(dir)
-	if info, err := os.Stat(clean); err == nil && os.SameFile(info, literal) {
-		return clean, nil
-	}
-	return dir, nil
-}
-
 // SnapshotFile copies a file without replacing an existing capture. The cache
 // filesystem must support hard links for atomic publication. A name collision
 // returns an error matching os.ErrExist.
@@ -110,15 +92,12 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
 	}
-	// Keep the usual resolved spelling when it can reopen the published file.
-	// A short directory alias may be the only usable pathname for a deep file.
-	if pathjoin.HasPOSIXParent(opts.CacheDir) {
-		if dir, err := captureDirectory(opts.CacheDir); err == nil {
-			candidate := pathjoin.Under(dir, leaf)
-			original, err := os.Stat(target)
-			if alternate, altErr := os.Stat(candidate); err == nil && altErr == nil && os.SameFile(original, alternate) {
-				target = candidate
-			}
+	// Preserve the historical return spelling when it still names this capture.
+	// A lexical join can skip a symlink before a parent component.
+	if clean := filepath.Join(opts.CacheDir, leaf); clean != target {
+		original, err := os.Stat(target)
+		if alternate, altErr := os.Stat(clean); err == nil && altErr == nil && os.SameFile(original, alternate) {
+			target = clean
 		}
 	}
 	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
