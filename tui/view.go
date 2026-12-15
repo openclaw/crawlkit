@@ -124,6 +124,8 @@ func (m model) renderContextPane(rect rect) string {
 
 func (m model) renderDetailPane(rect rect) string {
 	if m.menuOpen && !m.menuFloating {
+		// Menu offsets are independent of the previously scrolled item.
+		m.detailView.GotoTop()
 		return m.renderDetailViewport(rect, m.menuLines(paneContentWidth(rect.w)))
 	}
 	if m.showHelp {
