@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"filippo.io/age"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -124,7 +125,7 @@ func CollectFiles(ctx context.Context, root, prefix string) ([]File, error) {
 // WalkDir joins child names lexically. Resolve parent components first, but
 // leave a terminal symlink for WalkDir to recognize and skip.
 func collectionRoot(root string) (string, error) {
-	if filepath.Separator != '/' || !strings.Contains("/"+root+"/", "/../") {
+	if !pathjoin.HasPOSIXParent(root) {
 		return filepath.Clean(root), nil
 	}
 	root = strings.TrimRight(root, "/")

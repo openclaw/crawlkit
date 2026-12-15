@@ -6,11 +6,25 @@ import (
 	"strings"
 )
 
+// HasPOSIXParent reports a parent component that must be resolved by the filesystem.
+func HasPOSIXParent(dir string) bool {
+	return filepath.Separator == '/' && strings.Contains("/"+dir+"/", "/../")
+}
+
+// ResolveDir prepares an existing directory for callers that join or walk
+// children lexically. Preserve the spelling of ordinary directories.
+func ResolveDir(dir string) (string, error) {
+	if HasPOSIXParent(dir) {
+		return filepath.EvalSymlinks(dir)
+	}
+	return dir, nil
+}
+
 // Under joins relative child names. On POSIX, the filesystem must resolve
 // symlinks in the directory before traversing any following ".." component.
 // Callers validate child names according to their own path policy.
 func Under(dir string, children ...string) string {
-	if filepath.Separator == '/' && strings.Contains("/"+dir+"/", "/../") {
+	if HasPOSIXParent(dir) {
 		return strings.TrimRight(dir, "/") + "/" + filepath.Join(children...)
 	}
 	return filepath.Join(append([]string{dir}, children...)...)

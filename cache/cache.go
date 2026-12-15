@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type SnapshotOptions struct {
@@ -22,15 +23,6 @@ type Snapshot struct {
 	Path       string    `json:"path"`
 	SizeBytes  int64     `json:"size_bytes"`
 	CreatedAt  time.Time `json:"created_at"`
-}
-
-// Resolve a POSIX parent component before joining child names. Cleaning the
-// path lexically would skip a symlink immediately preceding "..".
-func captureDirectory(dir string) (string, error) {
-	if filepath.Separator == '/' && strings.Contains("/"+dir+"/", "/../") {
-		return filepath.EvalSymlinks(dir)
-	}
-	return dir, nil
 }
 
 // SnapshotFile copies a file without replacing an existing capture. The cache
@@ -60,7 +52,7 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)
 	}
-	directory, err := captureDirectory(opts.CacheDir)
+	directory, err := pathjoin.ResolveDir(opts.CacheDir)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("resolve cache directory: %w", err)
 	}

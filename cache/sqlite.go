@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type SQLiteSnapshotOptions struct {
@@ -67,7 +69,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot dir: %w", err)
 	}
-	destination, err = captureDirectory(destination)
+	destination, err = pathjoin.ResolveDir(destination)
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
 	}
