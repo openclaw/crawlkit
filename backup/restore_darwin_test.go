@@ -65,3 +65,49 @@ func TestRestoreExistingDirectoryWithoutListingOnDarwin(t *testing.T) {
 		})
 	}
 }
+
+func TestRestoreChecksSpellingWithinSelectedRoot(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		cfg := profileConfig(t, profile)
+		base := t.TempDir()
+		root := filepath.Join(base, "physical")
+		child := filepath.Join(root, "child")
+		if err := os.MkdirAll(child, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(base, "link")
+		if err := os.Symlink(child, link); err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(base, "source")
+		if err := os.WriteFile(source, []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: "a", Source: source}}, Manifest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upper := filepath.Join(root, "A")
+		if err := os.WriteFile(upper, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, statErr := os.Stat(filepath.Join(root, "a"))
+		if statErr != nil && !os.IsNotExist(statErr) {
+			t.Fatal(statErr)
+		}
+		count, err := RestoreFiles(t.Context(), cfg, m, link+"/..")
+		if statErr == nil {
+			if count != 0 || err == nil {
+				t.Fatalf("profile %q selected root accepted an alias: %d, %v", profile, count, err)
+			}
+		} else if count != 1 || err != nil {
+			t.Fatalf("profile %q selected root refused a distinct name: %d, %v", profile, count, err)
+		}
+		if got, err := os.ReadFile(upper); err != nil || string(got) != "old" {
+			t.Fatalf("profile %q changed existing entry: %q, %v", profile, got, err)
+		}
+		if _, err := os.Stat(filepath.Join(base, "a")); !os.IsNotExist(err) {
+			t.Fatalf("profile %q lexical destination: %v", profile, err)
+		}
+	}
+}
