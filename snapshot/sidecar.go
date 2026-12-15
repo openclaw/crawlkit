@@ -98,10 +98,10 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if opts.Include != nil && !opts.Include(rel) {
-			return nil
+		if selected, err := selectSidecar(ctx, opts.Include, rel); err != nil || !selected {
+			return err
 		}
-		size, hash, err := copyFingerprintFile(sourcePath, target, filepath.FromSlash(rel))
+		size, hash, err := copyFingerprintFile(ctx, sourcePath, target, filepath.FromSlash(rel))
 		if err != nil {
 			return err
 		}
@@ -157,7 +157,7 @@ func cleanRelativeDir(value string) (string, error) {
 	return clean, nil
 }
 
-func copyFingerprintFile(source string, root *os.Root, target string) (int64, string, error) {
+func copyFingerprintFile(ctx context.Context, source string, root *os.Root, target string) (int64, string, error) {
 	// Parent aliases disagree with the lexical paths retained during pruning.
 	parent := "."
 	for _, component := range strings.Split(filepath.Dir(target), string(filepath.Separator)) {
@@ -209,6 +209,9 @@ func copyFingerprintFile(source string, root *os.Root, target string) (int64, st
 		return 0, "", err
 	}
 	if err := tmp.Close(); err != nil {
+		return 0, "", err
+	}
+	if err := ctx.Err(); err != nil {
 		return 0, "", err
 	}
 	if err := root.Rename(tmpPath, target); err != nil {
@@ -270,6 +273,12 @@ func sidecarListedComponent(fsys fs.FS, parent, requested string) (string, error
 	return requested, nil
 }
 
+// A caller can cancel while deciding whether to copy or remove an entry.
+func selectSidecar(ctx context.Context, predicate func(string) bool, path string) (bool, error) {
+	selected := predicate == nil || predicate(path)
+	return selected, ctx.Err()
+}
+
 func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct{}, shouldPrune func(relativePath string) bool) error {
 	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -284,8 +293,8 @@ func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct
 		if _, ok := keep[path]; ok {
 			return nil
 		}
-		if shouldPrune != nil && !shouldPrune(path) {
-			return nil
+		if selected, err := selectSidecar(ctx, shouldPrune, path); err != nil || !selected {
+			return err
 		}
 		if err := root.Remove(filepath.FromSlash(path)); err != nil {
 			return fmt.Errorf("remove stale sidecar %s: %w", path, err)

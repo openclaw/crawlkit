@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Honor cancellation during sidecar selection before replacing or pruning the selected file.
+
 - Sync sidecars whose filenames occupy the filesystem’s full component length.
 
 - Keep newly generated backup identities readable by their owner under restrictive umasks.
