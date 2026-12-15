@@ -322,16 +322,16 @@ func TestLogicalEntryAcceptsLegacyAndGeneratedPaths(t *testing.T) {
 	for _, physical := range []string{rel, legacy, generated} {
 		entry := ShardEntry{Table: "messages", Path: physical, SHA256: hash}
 		manifest := Manifest{Shards: []ShardEntry{entry}}
-		if got := slices.Collect(manifest.logicalEntries("messages", rel, hash, nil)); !slices.Equal(got, []ShardEntry{entry}) {
+		if got := slices.Collect(manifest.logicalEntries("messages", rel, hash)); !slices.Equal(got, []ShardEntry{entry}) {
 			t.Fatalf("logical lookup failed for %q", physical)
 		}
-		if len(slices.Collect(manifest.logicalEntries("messages", "data/messages/02.jsonl.gz.age", hash, nil))) != 0 {
+		if len(slices.Collect(manifest.logicalEntries("messages", "data/messages/02.jsonl.gz.age", hash))) != 0 {
 			t.Fatalf("different logical shard matched %q", physical)
 		}
 	}
 	for _, suffix := range []string{strings.Repeat("A", 32), strings.Repeat("g", 32), "a", strings.Repeat("a", 32) + "/other"} {
 		manifest := Manifest{Shards: []ShardEntry{{Table: "messages", Path: strings.TrimSuffix(legacy, ".age") + "-" + suffix + ".age", SHA256: hash}}}
-		if len(slices.Collect(manifest.logicalEntries("messages", rel, hash, nil))) != 0 {
+		if len(slices.Collect(manifest.logicalEntries("messages", rel, hash))) != 0 {
 			t.Fatalf("invalid generated suffix accepted: %q", suffix)
 		}
 	}
@@ -512,5 +512,28 @@ func TestRepairChecksEachDamagedDuplicateOnce(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("rechecked a damaged object %d times", n)
 		}
+	}
+}
+
+func TestRefreshReordersOverlappingLogicalAndPhysicalPaths(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			parent := Shard{Table: "messages", Path: "data/shared.age", Rows: []int{7}}
+			prior, err := WriteSnapshot(t.Context(), cfg, []Shard{parent, parent}, Manifest{})
+			profileOK(t, err)
+			child := parent
+			child.Path = prior.Shards[0].Path
+			prior, err = WriteSnapshot(t.Context(), cfg, []Shard{parent, parent, child}, prior)
+			profileOK(t, err)
+			saved := publishedFiles(t, cfg.Repo)
+			for _, order := range [][]Shard{{child, parent, parent}, {parent, child, parent}, {parent, parent, child}} {
+				_, err = WriteSnapshot(t.Context(), cfg, order, prior)
+				profileOK(t, err)
+				if !reflect.DeepEqual(saved, publishedFiles(t, cfg.Repo)) {
+					t.Fatal("reordering changed an archive with a complete set of reusable objects")
+				}
+			}
+		})
 	}
 }

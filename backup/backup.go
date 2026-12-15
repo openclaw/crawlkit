@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"maps"
 	"os"
 	"path"
@@ -130,9 +129,10 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	var created []string
 	recordCreated := func(rel string) { created = append(created, rel) }
 	pool := newShardReuse()
-	recordShard := func(entry ShardEntry) {
-		pool.claimed[entry.Path] = true
-		if _, reused := old.Entry(entry.Path); !reused {
+	var written []*ShardEntry
+	recordShard := func(entry *ShardEntry) {
+		written = append(written, entry)
+		if pool.assigned[entry.Path] == nil {
 			recordCreated(entry.Path)
 		}
 	}
@@ -184,7 +184,6 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 			countKey = shard.Table
 		}
 		manifest.Counts[countKey] += rows
-		manifest.Shards = append(manifest.Shards, entry)
 	}
 	filesManifest, fileIndex, err := writeFiles(ctx, cfg, old, files, reuseEncrypted, recordCreated)
 	if err != nil {
@@ -201,7 +200,9 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 			return Manifest{}, err
 		}
 		recordShard(entry)
-		manifest.Shards = append(manifest.Shards, entry)
+	}
+	for _, entry := range written {
+		manifest.Shards = append(manifest.Shards, *entry)
 	}
 	sort.Slice(manifest.Shards, func(i, j int) bool { return manifest.Shards[i].Path < manifest.Shards[j].Path })
 	if currentExists && equivalentPublishedManifest(current, manifest) {
@@ -263,97 +264,66 @@ func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, r
 	if err := validateArchiveRoot(cfg); err != nil {
 		return ShardEntry{}, err
 	}
-	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted, newShardReuse())
+	entry, err := writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted, newShardReuse())
+	if err != nil {
+		return ShardEntry{}, err
+	}
+	return *entry, nil
 }
 
-func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool, pool *shardReuse) (ShardEntry, error) {
+func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool, pool *shardReuse) (*ShardEntry, error) {
 	if err := ctx.Err(); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if err := ValidateWriteProfile(cfg); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if err := validatePriorProfile(cfg.CryptoProfile, old); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	hash := SHA256Hex(plaintext)
 	rel, err := cleanShardPath(rel)
 	if err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if reuseEncrypted {
-		for oldEntry := range old.logicalEntries(table, rel, hash, pool.claimed) {
-			size, ok, err := pool.check(ctx, cfg, shardCheck{oldEntry.Path, hash, int64(len(plaintext))})
-			if err != nil {
-				return ShardEntry{}, err
-			}
-			if ok {
-				oldEntry.Table = table
-				oldEntry.Rows = rows
-				oldEntry.Bytes = size
-				return oldEntry, nil
-			}
+		claim := &shardAssignment{request: shardRequest{table, rel, hash, int64(len(plaintext))}, entry: ShardEntry{Rows: rows}}
+		found, err := pool.assign(ctx, cfg, old, claim, map[string]bool{})
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return &claim.entry, nil
 		}
 	}
 	var generation [16]byte
 	if _, err := rand.Read(generation[:]); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	targetRel := strings.TrimSuffix(versionedShardPath(rel, hash), ".age") + "-" + hex.EncodeToString(generation[:]) + ".age"
 	target, err := ResolveShardPath(cfg.Repo, targetRel)
 	if err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	encrypted, _, err := encryptShardProfile(ctx, plaintext, cfg.Recipients, cfg.CryptoProfile)
 	if err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	parent, leaf := filepath.Split(target)
 	dir, err := makeArchiveDir(parent, 0o700)
 	if err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
 	if err := writeNewShard(ctx, filepath.Join(dir, leaf), encrypted); err != nil {
-		return ShardEntry{}, err
+		return nil, err
 	}
-	return ShardEntry{Table: table, Path: targetRel, Rows: rows, SHA256: hash, Bytes: int64(len(encrypted))}, nil
-}
-
-// Prefer the original table when a legacy unversioned object and generated
-// objects share a logical path. An unversioned object can also survive a rename.
-func (m Manifest) logicalEntries(table, rel, hash string, claimed map[string]bool) iter.Seq[ShardEntry] {
-	return func(yield func(ShardEntry) bool) {
-		unversioned, found := m.Entry(rel)
-		canUse := found && unversioned.SHA256 == hash && !claimed[rel]
-		if canUse && unversioned.Table == table && !yield(unversioned) {
-			return
-		}
-		legacy := versionedShardPath(rel, hash)
-		prefix := strings.TrimSuffix(legacy, ".age") + "-"
-		for _, entry := range m.Shards {
-			if entry.Table != table || entry.SHA256 != hash || claimed[entry.Path] {
-				continue
-			}
-			suffix, generated := strings.CutPrefix(entry.Path, prefix)
-			generation := strings.TrimSuffix(suffix, ".age")
-			_, hexErr := hex.DecodeString(generation)
-			if entry.Path == legacy || (generated && strings.HasSuffix(suffix, ".age") &&
-				len(generation) == 32 && hexErr == nil && strings.ToLower(generation) == generation) {
-				if !yield(entry) {
-					return
-				}
-			}
-		}
-		if canUse && unversioned.Table != table {
-			yield(unversioned)
-		}
-	}
+	return &ShardEntry{Table: table, Path: targetRel, Rows: rows, SHA256: hash, Bytes: int64(len(encrypted))}, nil
 }
 
 func versionedShardPath(rel, hash string) string {

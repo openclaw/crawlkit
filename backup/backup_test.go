@@ -125,7 +125,7 @@ func TestWriteShardVersionsChangedExistingManifestPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := Manifest{Shards: []ShardEntry{{Table: "messages", Path: rel, SHA256: "old-hash"}}}
-	entry, err := writeShard(context.Background(), cfg, old, "messages", rel, []byte("new plaintext\n"), 1, true, newShardReuse())
+	entry, err := WriteShard(cfg, old, "messages", rel, []byte("new plaintext\n"), 1, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestWriteShardVersionsChangedExistingManifestPath(t *testing.T) {
 	}
 
 	sameHashOld := Manifest{Shards: []ShardEntry{{Table: "messages", Path: rel, SHA256: SHA256Hex([]byte("new plaintext\n"))}}}
-	entry, err = writeShard(context.Background(), cfg, sameHashOld, "messages", rel, []byte("new plaintext\n"), 1, false, newShardReuse())
+	entry, err = WriteShard(cfg, sameHashOld, "messages", rel, []byte("new plaintext\n"), 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestWriteShardVersionsChangedExistingManifestPath(t *testing.T) {
 		t.Fatalf("re-encrypted shard reused old path %q", rel)
 	}
 	rotated := entry
-	entry, err = writeShard(context.Background(), cfg, Manifest{Shards: []ShardEntry{rotated}}, "messages", rel, []byte("new plaintext\n"), 1, true, newShardReuse())
+	entry, err = WriteShard(cfg, Manifest{Shards: []ShardEntry{rotated}}, "messages", rel, []byte("new plaintext\n"), 1, true)
 	if err != nil {
 		t.Fatal(err)
 	}

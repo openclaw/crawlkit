@@ -2,7 +2,10 @@ package backup
 
 import (
 	"context"
+	"encoding/hex"
+	"iter"
 	"os"
+	"strings"
 )
 
 type shardCheck struct {
@@ -12,13 +15,13 @@ type shardCheck struct {
 
 // Verification failures apply to one expected payload in the locked refresh.
 type shardReuse struct {
-	claimed  map[string]bool
+	assigned map[string]*shardAssignment
 	rejected map[shardCheck]bool
 	verify   func(context.Context, Config, shardCheck) (int64, bool, error)
 }
 
 func newShardReuse() *shardReuse {
-	return &shardReuse{claimed: map[string]bool{}, rejected: map[shardCheck]bool{}, verify: verifyShard}
+	return &shardReuse{assigned: map[string]*shardAssignment{}, rejected: map[shardCheck]bool{}, verify: verifyShard}
 }
 
 func verifyShard(ctx context.Context, cfg Config, check shardCheck) (int64, bool, error) {
@@ -42,4 +45,81 @@ func (r *shardReuse) check(ctx context.Context, cfg Config, key shardCheck) (int
 		r.rejected[key] = true
 	}
 	return size, ok, err
+}
+
+// Prefer the original table when a legacy unversioned object and generated
+// objects share a logical path. An unversioned object can also survive a rename.
+func (m Manifest) logicalEntries(table, rel, hash string) iter.Seq[ShardEntry] {
+	return func(yield func(ShardEntry) bool) {
+		unversioned, found := m.Entry(rel)
+		canUse := found && unversioned.SHA256 == hash
+		if canUse && unversioned.Table == table && !yield(unversioned) {
+			return
+		}
+		legacy := versionedShardPath(rel, hash)
+		prefix := strings.TrimSuffix(legacy, ".age") + "-"
+		for _, entry := range m.Shards {
+			if entry.Table != table || entry.SHA256 != hash {
+				continue
+			}
+			suffix, generated := strings.CutPrefix(entry.Path, prefix)
+			generation := strings.TrimSuffix(suffix, ".age")
+			_, hexErr := hex.DecodeString(generation)
+			if entry.Path == legacy || (generated && strings.HasSuffix(suffix, ".age") &&
+				len(generation) == 32 && hexErr == nil && strings.ToLower(generation) == generation) {
+				if !yield(entry) {
+					return
+				}
+			}
+		}
+		if canUse && unversioned.Table != table {
+			yield(unversioned)
+		}
+	}
+}
+
+type shardRequest struct {
+	table, logical, hash string
+	plainBytes           int64
+}
+
+type shardAssignment struct {
+	request shardRequest
+	entry   ShardEntry
+}
+
+// Move an earlier selection only when this record has no free, verified
+// candidate. A physical name can also be another record's logical name.
+func (r *shardReuse) assign(ctx context.Context, cfg Config, old Manifest, dest *shardAssignment, seen map[string]bool) (bool, error) {
+	req := dest.request
+	for _, move := range []bool{false, true} {
+		for candidate := range old.logicalEntries(req.table, req.logical, req.hash) {
+			owner := r.assigned[candidate.Path]
+			if seen[candidate.Path] || (owner != nil) != move || (owner != nil && owner.request == req) {
+				continue
+			}
+			size, ok, err := r.check(ctx, cfg, shardCheck{candidate.Path, req.hash, req.plainBytes})
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				continue
+			}
+			seen[candidate.Path] = true
+			if owner != nil {
+				moved, err := r.assign(ctx, cfg, old, owner, seen)
+				if err != nil {
+					return false, err
+				}
+				if !moved {
+					continue
+				}
+			}
+			candidate.Table, candidate.Rows, candidate.Bytes = req.table, dest.entry.Rows, size
+			dest.entry = candidate
+			r.assigned[candidate.Path] = dest
+			return true, nil
+		}
+	}
+	return false, nil
 }
