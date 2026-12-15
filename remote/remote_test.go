@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -770,6 +771,47 @@ func TestDefaultSQLiteBundleChunkSizeMatchesRemoteUploadLimit(t *testing.T) {
 	}
 	if got, want := sqliteBundleChunkSize(DefaultSQLiteBundleChunkSize, false), int64(256*1024*1024); got != want {
 		t.Fatalf("legacy explicit mutable sqlite bundle chunk size = %d, want %d", got, want)
+	}
+}
+
+func TestBuildSQLiteBundleOwnsCounts(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "archive.db")
+	if err := os.WriteFile(source, []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		build func(context.Context, SQLiteBundleBuildOptions) (SQLiteBundleBuild, error)
+	}{
+		{"mutable", BuildGzipSQLiteBundle},
+		{"snapshot", BuildSnapshotGzipSQLiteBundle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, counts := range []map[string]int64{nil, {}, {"rows": 5, "pages": 2}} {
+				bundle, err := tc.build(context.Background(), SQLiteBundleBuildOptions{
+					App: "example", Archive: "archive", SourcePath: source, WorkDir: t.TempDir(), Counts: counts,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(bundle.Cleanup)
+				got := bundle.Manifest.Counts
+				want := maps.Clone(counts)
+				if counts != nil {
+					counts["rows"] = 8
+					delete(counts, "pages")
+				}
+				if (got == nil) != (want == nil) || !maps.Equal(got, want) {
+					t.Fatalf("built counts = %v, want %v (nil = %t)", got, want, want == nil)
+				}
+				if got != nil {
+					got["files"] = 3
+					if _, ok := counts["files"]; ok {
+						t.Fatal("editing the manifest changed the build options")
+					}
+				}
+			}
+		})
 	}
 }
 

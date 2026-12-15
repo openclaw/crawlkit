@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
+
 - Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
 
 - Reject extra documents and malformed trailing data in embedding responses, preserve response-body read failures, and scan trailing whitespace in one pass.
