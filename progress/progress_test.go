@@ -104,7 +104,7 @@ func TestConcurrentFinishCapturesAConsistentCount(t *testing.T) {
 		for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte{'\n'}) {
 			var record struct {
 				Sample string
-				Done   int
+				Done   *int
 			}
 			if err := json.Unmarshal(line, &record); err != nil {
 				t.Fatal(err)
@@ -113,7 +113,10 @@ func TestConcurrentFinishCapturesAConsistentCount(t *testing.T) {
 				if _, exists := counts[record.Sample]; exists {
 					t.Fatalf("duplicate %s observation", record.Sample)
 				}
-				counts[record.Sample] = record.Done
+				if record.Done == nil {
+					t.Fatalf("missing count for %s observation", record.Sample)
+				}
+				counts[record.Sample] = *record.Done
 			}
 		}
 		// Add then Set passes through 0, 1, 4. Set then Add passes
