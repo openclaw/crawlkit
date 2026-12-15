@@ -44,6 +44,18 @@ func TestInvalidWindowsSidecarNameNeedsVolumeEvidence(t *testing.T) {
 	}
 }
 
+func TestWindowsLengthErrorUsesRelativeLeafLookup(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "db-wal")
+	missing := filepath.Join(dir, "db-shm")
+	writeFile(t, present, "current")
+	if !absentLongSidecar(missing, windows.ERROR_FILENAME_EXCED_RANGE, "") ||
+		absentLongSidecar(present, windows.ERROR_FILENAME_EXCED_RANGE, "") ||
+		absentLongSidecar(missing, windows.ERROR_INVALID_NAME, "") {
+		t.Fatal("only a missing, representable leaf following a length error establishes absence")
+	}
+}
+
 func TestSQLiteCapturesWindowsMaximumMainName(t *testing.T) {
 	dir, target := t.TempDir(), t.TempDir()
 	h, err := pathjoin.OpenMetadata(dir, windows.FILE_READ_ATTRIBUTES)

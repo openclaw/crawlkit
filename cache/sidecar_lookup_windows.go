@@ -2,7 +2,9 @@ package cache
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"golang.org/x/sys/windows"
@@ -10,15 +12,37 @@ import (
 
 // Win32 also reports ERROR_INVALID_NAME for a component longer than the
 // volume permits. That error alone can describe unrelated invalid paths.
-func absentLongSidecar(path string, err error, _ string) bool {
-	if !errors.Is(err, windows.ERROR_INVALID_NAME) && !errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) {
+func absentLongSidecar(path string, lookupErr error, _ string) bool {
+	lengthError := errors.Is(lookupErr, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(lookupErr, syscall.ENAMETOOLONG)
+	if !errors.Is(lookupErr, windows.ERROR_INVALID_NAME) && !lengthError {
 		return false
 	}
-	name, err := windows.UTF16FromString(filepath.Base(path))
+	parent, leaf := filepath.Split(path)
+	if parent == "" {
+		parent = "."
+	}
+	if exceedsWindowsComponentLimit(parent, leaf) {
+		return true
+	}
+	if !lengthError {
+		return false
+	}
+	// A long complete pathname can still have a representable leaf.
+	root, err := os.OpenRoot(parent)
 	if err != nil {
 		return false
 	}
-	dir, err := pathjoin.OpenMetadata(filepath.Dir(path), windows.FILE_READ_ATTRIBUTES)
+	defer root.Close()
+	_, err = root.Lstat(leaf)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func exceedsWindowsComponentLimit(parent, leaf string) bool {
+	name, err := windows.UTF16FromString(leaf)
+	if err != nil {
+		return false
+	}
+	dir, err := pathjoin.OpenMetadata(parent, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		return false
 	}
