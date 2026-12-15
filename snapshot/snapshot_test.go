@@ -740,6 +740,47 @@ drop table previous_things;`)
 	}
 }
 
+func TestMergeImportReplacesRowsWithConflictingUniqueValues(t *testing.T) {
+	ctx := t.Context()
+	source := openThingsStore(t, ctx, "source.db")
+	defer source.Close()
+	root := t.TempDir()
+	mustExec(t, source.DB(), "insert into things values ('base', 'original')")
+	options := ExportOptions{DB: source.DB(), RootDir: root, Tables: []string{"things"}}
+	previous, err := Export(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, source.DB(), "insert into things values ('incoming', 'shared')")
+	current, err := Export(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := PlanMergeImport(previous, current)
+	if plan.Impact() != ImportImpactMerge {
+		t.Fatalf("expected a merge, got %+v", plan)
+	}
+
+	target := openThingsStore(t, ctx, "target.db")
+	defer target.Close()
+	mustExec(t, target.DB(), "create unique index things_body on things(body)")
+	mustExec(t, target.DB(), "insert into things values ('base', 'original'), ('local', 'shared'), ('unrelated', 'keep')")
+	if _, _, err := ImportIncremental(ctx, IncrementalImportOptions{
+		DB: target.DB(), RootDir: root, Current: current, Plan: plan,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var rows string
+	err = target.DB().QueryRowContext(ctx, `select group_concat(id || ':' || body, ',')
+from (select id, body from things order by id)`).Scan(&rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows != "base:original,incoming:shared,unrelated:keep" {
+		t.Fatalf("rows after merge = %q", rows)
+	}
+}
+
 func TestImportPreservesEmptyDeleteTablesBackingArray(t *testing.T) {
 	ctx := t.Context()
 	st := openThingsStore(t, ctx, "archive.db")
