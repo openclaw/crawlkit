@@ -320,16 +320,16 @@ func TestLogicalEntryAcceptsLegacyAndGeneratedPaths(t *testing.T) {
 	for _, physical := range []string{rel, legacy, generated} {
 		entry := ShardEntry{Table: "messages", Path: physical, SHA256: hash}
 		manifest := Manifest{Shards: []ShardEntry{entry}}
-		if got, ok := manifest.logicalEntry("messages", rel); !ok || got != entry {
+		if got, ok := manifest.logicalEntry("messages", rel, hash, nil); !ok || got != entry {
 			t.Fatalf("logical lookup failed for %q", physical)
 		}
-		if _, ok := manifest.logicalEntry("messages", "data/messages/02.jsonl.gz.age"); ok {
+		if _, ok := manifest.logicalEntry("messages", "data/messages/02.jsonl.gz.age", hash, nil); ok {
 			t.Fatalf("different logical shard matched %q", physical)
 		}
 	}
 	for _, suffix := range []string{strings.Repeat("A", 32), strings.Repeat("g", 32), "a", strings.Repeat("a", 32) + "/other"} {
 		manifest := Manifest{Shards: []ShardEntry{{Table: "messages", Path: strings.TrimSuffix(legacy, ".age") + "-" + suffix + ".age", SHA256: hash}}}
-		if _, ok := manifest.logicalEntry("messages", rel); ok {
+		if _, ok := manifest.logicalEntry("messages", rel, hash, nil); ok {
 			t.Fatalf("invalid generated suffix accepted: %q", suffix)
 		}
 	}
@@ -385,5 +385,45 @@ func TestOversizedBackupRowPreservesPublishedSnapshot(t *testing.T) {
 	}
 	if !reflect.DeepEqual(rows, []row{{ID: "1", Body: "original"}}) {
 		t.Fatalf("previous backup rows = %+v", rows)
+	}
+}
+
+func TestRefreshRepeatedLogicalShard(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			shard := Shard{Table: "messages", Path: "data/messages.age", Rows: []string{"first"}}
+			other := shard
+			other.Rows = []string{"second"}
+			input := []Shard{shard, other, shard}
+			before, err := WriteSnapshot(t.Context(), cfg, input, Manifest{})
+			profileOK(t, err)
+			files := publishedFiles(t, cfg.Repo)
+			stored, err := ReadManifest(cfg.Repo)
+			profileOK(t, err)
+			after, err := WriteSnapshot(t.Context(), cfg, []Shard{other, shard, shard}, before)
+			profileOK(t, err)
+			if !reflect.DeepEqual(stored, after) || !reflect.DeepEqual(files, publishedFiles(t, cfg.Repo)) {
+				t.Fatal("refresh changed the manifest or ciphertext for unchanged repeated shards")
+			}
+			larger, err := WriteSnapshot(t.Context(), cfg, append(input, shard), after)
+			profileOK(t, err)
+			decoded, err := ReadSnapshot(cfg, larger)
+			profileOK(t, err)
+			physical := map[string]bool{}
+			rows := map[string]int{}
+			for _, record := range decoded {
+				physical[record.Entry.Path] = true
+				rows[string(record.Plaintext)]++
+			}
+			if len(physical) != 4 || rows["\"first\"\n"] != 3 || rows["\"second\"\n"] != 1 {
+				t.Fatalf("refresh lost a shard: %d paths, rows %v", len(physical), rows)
+			}
+			for _, entry := range before.Shards {
+				if !physical[entry.Path] {
+					t.Fatal("refresh replaced an unchanged physical shard")
+				}
+			}
+		})
 	}
 }

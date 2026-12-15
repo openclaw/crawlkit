@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse each encrypted backup shard once when multiple inputs share a logical path, including on hybrid backup refresh.
+
 - Keep newly generated backup identities readable by their owner under restrictive umasks.
 
 - Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
