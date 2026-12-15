@@ -16,7 +16,8 @@ follow the selected path even when `link` is a symlink.
 `store.Open` and `store.OpenReadOnly` preserve literal filesystem paths,
 including whitespace. On Windows, plain filesystem path components ending in
 spaces or dots are rejected before access. Explicit `file:` SQLite URIs retain
-their caller-provided parameters; `:memory:` keeps its existing behavior.
+their caller-provided parameters. Opening `:memory:` read-only creates an
+empty, private in-memory database.
 
 `cache.SnapshotFile` accepts a single filename in `Name`, preserving its literal
 text, including whitespace. An empty name uses the source basename. Paths and

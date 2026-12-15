@@ -886,3 +886,26 @@ func TestFTS5QuotesNULAsTokenSeparator(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenReadOnlyAnonymousMemory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx := t.Context()
+	ro, err := OpenReadOnly(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if ro.Path() != ":memory:" {
+		t.Fatalf("Path = %q", ro.Path())
+	}
+	var file string
+	if err := ro.DB().QueryRowContext(ctx, "select file from pragma_database_list where name = 'main'").Scan(&file); err != nil || file != "" {
+		t.Fatalf("main database file = %q, %v", file, err)
+	}
+	if _, err := ro.DB().ExecContext(ctx, "create table example(value text)"); err == nil {
+		t.Fatal("read-only memory database accepted a write")
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Fatalf("working directory entries = %v, %v", files, err)
+	}
+}
