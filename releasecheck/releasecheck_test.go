@@ -383,3 +383,19 @@ func TestReleaseCacheRequiresMatchingSource(t *testing.T) {
 		t.Fatalf("changed API = %+v, %v", got, err)
 	}
 }
+
+func TestCachePathUsesOnlySingleComponentNames(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"nested/name", "../name", "dir/../../name", filepath.Join(dir, "name")} {
+		if got := cachePath(Options{AppName: name, CacheDir: dir}); got != "" {
+			t.Errorf("cache path accepted non-local app name %q", name)
+		}
+		if got := cachePath(Options{Repo: name, CacheDir: dir}); got != "" {
+			t.Errorf("cache path accepted non-local repository fallback %q", name)
+		}
+	}
+	want := filepath.Join(dir, "releasecheck", "app-name.json")
+	if got := cachePath(Options{AppName: " app-name ", CacheDir: dir}); got != want {
+		t.Errorf("cache path = %q, want %q", got, want)
+	}
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
+
 - Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
 
 - Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
