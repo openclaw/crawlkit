@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On other POSIX systems, capture a main-only SQLite bundle when a complete directory listing accounts for every entry, including the capture’s own staging directory.
+
 - Capture main-only SQLite databases on Windows when the volume confirms that the optional sidecar name exceeds its component limit.
 
 - Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.

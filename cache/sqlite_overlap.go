@@ -48,7 +48,7 @@ func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir, stage string) erro
 	path := sidecar
 	for links := 0; links <= 255; links++ {
 		info, err := os.Lstat(path)
-		if err != nil && !os.IsNotExist(err) && !absentLongSidecar(path, err) {
+		if err != nil && !os.IsNotExist(err) && !absentLongSidecar(path, err, stage) {
 			return err
 		}
 		// Promotion can replace an intermediate dangling symlink itself,
@@ -57,7 +57,7 @@ func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir, stage string) erro
 		if candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf)); err == nil && candidate.Mode().IsRegular() {
 			candidatePath := pathjoin.Under(targetDir, leaf)
 			prior, err := os.Lstat(candidatePath)
-			if err != nil && !os.IsNotExist(err) && !absentLongSidecar(candidatePath, err) {
+			if err != nil && !os.IsNotExist(err) && !absentLongSidecar(candidatePath, err, stage) {
 				return err
 			}
 			if info == nil && prior == nil || info != nil && prior != nil && os.SameFile(info, prior) {
@@ -196,7 +196,7 @@ func checkSQLiteDirectoryLink(target, stage string, entry os.FileInfo, paths ...
 		parent, _ := filepath.Split(path)
 		paths = append(paths, parent)
 		info, err := os.Lstat(path)
-		if os.IsNotExist(err) || absentLongSidecar(path, err) {
+		if os.IsNotExist(err) || absentLongSidecar(path, err, stage) {
 			continue
 		}
 		if errors.Is(err, os.ErrPermission) {

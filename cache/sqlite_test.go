@@ -162,7 +162,7 @@ func TestPublishSQLiteBundleRollsBackFailedMainPromotion(t *testing.T) {
 	if err := os.WriteFile(staged+"-wal", []byte("new WAL"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := publishSQLiteBundle(staged, previous, target, map[string]bool{"": true, "-wal": true})
+	retained, err := publishSQLiteBundle(staged, previous, target, "", map[string]bool{"": true, "-wal": true})
 	if err == nil || retained {
 		t.Fatalf("failed main promotion: retained=%v, error=%v", retained, err)
 	}
@@ -479,7 +479,7 @@ func TestSQLiteBundleRollbackPreservesEntrySpelling(t *testing.T) {
 	staged := filepath.Join(t.TempDir(), "next.db")
 	previous := filepath.Join(t.TempDir(), "previous.db")
 	writeFile(t, staged+"-wal", "new wal")
-	keep, err := publishSQLiteBundle(staged, previous, target, map[string]bool{"": true, "-wal": true})
+	keep, err := publishSQLiteBundle(staged, previous, target, "", map[string]bool{"": true, "-wal": true})
 	if err == nil || keep {
 		t.Fatalf("rollback returned keep=%t, err=%v", keep, err)
 	}

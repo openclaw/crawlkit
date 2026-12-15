@@ -102,7 +102,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	var names []string
 	inputs := map[string]os.FileInfo{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		size, input, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes, suffix != "")
+		size, input, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes, suffix != "", stage)
 		if err != nil {
 			return SQLiteSnapshot{}, err
 		}
@@ -122,7 +122,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	if err := checkSQLiteSourceEntries(source, opts.DestinationDir, result.Path, stage, inputs); err != nil {
 		return SQLiteSnapshot{}, err
 	}
-	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, copiedSuffixes)
+	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, stage, copiedSuffixes)
 	if err != nil {
 		return SQLiteSnapshot{}, err
 	}
@@ -156,7 +156,7 @@ func removeSQLiteStage(stage string) error {
 	return os.Remove(stage)
 }
 
-func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {
+func publishSQLiteBundle(staged, previous, target, stage string, copied map[string]bool) (bool, error) {
 	suffixes := []string{"", "-wal", "-shm"}
 	targetDir, _ := filepath.Split(target)
 	if targetDir == "" {
@@ -165,7 +165,7 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 	var old, published []string
 	for _, suffix := range suffixes {
 		info, err := os.Lstat(target + suffix)
-		if errors.Is(err, os.ErrNotExist) || suffix != "" && absentLongSidecar(target+suffix, err) {
+		if errors.Is(err, os.ErrNotExist) || suffix != "" && absentLongSidecar(target+suffix, err, stage) {
 			continue
 		}
 		if err != nil {
@@ -306,10 +306,10 @@ func validateSQLitePath(path string) error {
 	return nil
 }
 
-func copyOptionalFile(source, target string, maxBytes int64, optional bool) (int64, os.FileInfo, error) {
+func copyOptionalFile(source, target string, maxBytes int64, optional bool, stage string) (int64, os.FileInfo, error) {
 	in, err := os.Open(source) // #nosec G304 -- caller explicitly selects the local SQLite source.
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || optional && absentLongSidecar(source, err) {
+		if errors.Is(err, os.ErrNotExist) || optional && absentLongSidecar(source, err, stage) {
 			return 0, nil, nil
 		}
 		return 0, nil, fmt.Errorf("open sqlite snapshot source: %w", err)

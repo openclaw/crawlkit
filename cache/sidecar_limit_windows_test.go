@@ -38,7 +38,7 @@ func TestInvalidWindowsSidecarNameNeedsVolumeEvidence(t *testing.T) {
 		{strings.Repeat("x", limit) + "-wal", os.ErrPermission, false},
 	} {
 		path := filepath.Join(dir, tc.leaf)
-		if got := absentLongSidecar(path, tc.err); got != tc.want {
+		if got := absentLongSidecar(path, tc.err, ""); got != tc.want {
 			t.Errorf("absent sidecar for %q (%v) = %v, want %v", tc.leaf, tc.err, got, tc.want)
 		}
 	}

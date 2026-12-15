@@ -13,7 +13,7 @@ import (
 
 // Confirm absence using the leaf alone. ENAMETOOLONG on a full pathname
 // can also describe a real sidecar reachable through a shorter prefix.
-func absentLongSidecar(path string, lookupErr error) bool {
+func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	if !errors.Is(lookupErr, unix.ENAMETOOLONG) {
 		return false
 	}

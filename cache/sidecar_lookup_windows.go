@@ -10,7 +10,7 @@ import (
 
 // Win32 also reports ERROR_INVALID_NAME for a component longer than the
 // volume permits. That error alone can describe unrelated invalid paths.
-func absentLongSidecar(path string, err error) bool {
+func absentLongSidecar(path string, err error, _ string) bool {
 	if !errors.Is(err, windows.ERROR_INVALID_NAME) && !errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) {
 		return false
 	}
