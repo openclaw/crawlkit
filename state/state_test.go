@@ -20,6 +20,59 @@ func stateTestURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: name}).String()
 }
 
+func TestSetPreservesStateWhenUTCYearIsOutOfRange(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "state.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, Schema+ScopedSchema+CursorSchema); err != nil {
+		t.Fatal(err)
+	}
+	var now time.Time
+	clock := func() time.Time { return now }
+	composite := NewWithClock(db, clock)
+	scoped := NewScopedWithClock(db, clock)
+	cursor := NewCursorWithClock(db, clock)
+	for _, tc := range []struct {
+		name  string
+		set   func(string) error
+		query string
+	}{
+		{"composite", func(v string) error { return composite.Set(ctx, "s", "e", "i", v) }, "select value, updated_at from sync_state"},
+		{"scoped", func(v string) error { return scoped.Set(ctx, "s", v) }, "select cursor, updated_at from sync_scoped_state"},
+		{"cursor", func(v string) error { return cursor.Set(ctx, "s", "e", "i", v) }, "select cursor, synced_at from sync_cursor_state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, edge := range []struct {
+				valid time.Time
+				step  time.Duration
+				zone  *time.Location
+			}{
+				{time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), -time.Nanosecond, time.FixedZone("east", 3600)},
+				{time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC), time.Nanosecond, time.FixedZone("west", -3600)},
+			} {
+				now = edge.valid
+				if err := tc.set("prior"); err != nil {
+					t.Fatal(err)
+				}
+				now = edge.valid.Add(edge.step).In(edge.zone)
+				if err := tc.set("replacement"); err == nil {
+					t.Fatalf("accepted out-of-range UTC timestamp %v", now.UTC())
+				}
+				var value, stamp string
+				if err := db.QueryRowContext(ctx, tc.query).Scan(&value, &stamp); err != nil {
+					t.Fatal(err)
+				}
+				if value != "prior" || stamp != edge.valid.Format(time.RFC3339Nano) {
+					t.Fatalf("stored %q at %q, want prior at %v", value, stamp, edge.valid)
+				}
+			}
+		})
+	}
+}
+
 func TestSetGetAndStale(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", stateTestURI(filepath.Join(t.TempDir(), "state.db")))

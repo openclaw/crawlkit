@@ -55,15 +55,27 @@ func EnsureSchema(ctx context.Context, db execQuerier) error {
 	return nil
 }
 
+// stateTimestamp encodes the same RFC3339 range that the state readers accept.
+func stateTimestamp(at time.Time) (string, error) {
+	text, err := at.UTC().MarshalText()
+	if err != nil {
+		return "", fmt.Errorf("format sync state timestamp: %w", err)
+	}
+	return string(text), nil
+}
+
 func (s *Store) Set(ctx context.Context, sourceName, entityType, entityID, value string) error {
-	updatedAt := s.now().UTC()
-	_, err := s.db.ExecContext(ctx, `
+	updatedAt, err := stateTimestamp(s.now())
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `
 insert into sync_state(source_name, entity_type, entity_id, value, updated_at)
 values (?, ?, ?, ?, ?)
 on conflict(source_name, entity_type, entity_id) do update set
   value = excluded.value,
   updated_at = excluded.updated_at
-`, sourceName, entityType, entityID, value, updatedAt.Format(time.RFC3339Nano))
+`, sourceName, entityType, entityID, value, updatedAt)
 	if err != nil {
 		return fmt.Errorf("set sync state: %w", err)
 	}

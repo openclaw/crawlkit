@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
+
 - Expire sync cursors past the maximum representable duration while keeping the exact age boundary fresh.
 
 - Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
