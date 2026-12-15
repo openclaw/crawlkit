@@ -9,6 +9,32 @@ import (
 	"testing"
 )
 
+func TestNativePlansRejectNULPaths(t *testing.T) {
+	for _, backend := range []string{"cron", "launchd", "systemd", "windows"} {
+		fields := []string{"executable", "config"}
+		if backend == "cron" || backend == "launchd" {
+			fields = append(fields, "logs")
+		}
+		for _, field := range fields {
+			t.Run(backend+"/"+field, func(t *testing.T) {
+				opts := InstallOptions{Backend: backend, Executable: "crawlctl", Paths: Paths{ConfigPath: "config.toml", LogDir: "logs"}}
+				switch field {
+				case "executable":
+					opts.Executable += "\x00tail"
+				case "config":
+					opts.Paths.ConfigPath += "\x00tail"
+				case "logs":
+					opts.Paths.LogDir += "\x00tail"
+				}
+				plan, err := PlanInstall(opts)
+				if err == nil || plan.Content != "" || len(plan.Command) != 0 || plan.Path != "" {
+					t.Fatal("expected an error and no install plan for a path containing NUL")
+				}
+			})
+		}
+	}
+}
+
 func TestSystemdPlanPreservesLiteralArguments(t *testing.T) {
 	plan, err := PlanInstall(InstallOptions{
 		Backend: "systemd", Every: "1m", Executable: "/tmp/bin space-%n-${USER}/crawlctl",

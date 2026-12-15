@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
+
 - Report launchd paths that cannot be represented in a plist before installing the schedule.
 
 - Create the cron log directory on the first scheduled run so a fresh configuration starts successfully.

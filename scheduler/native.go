@@ -75,6 +75,12 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 	if (backend == "launchd" || backend == "systemd") && duration%time.Second != 0 {
 		return InstallPlan{}, fmt.Errorf("%s scheduler interval must be whole seconds: %s", backend, duration)
 	}
+	if strings.IndexByte(exe, 0) >= 0 {
+		return InstallPlan{}, fmt.Errorf("%s executable path contains NUL", backend)
+	}
+	if strings.IndexByte(paths.ConfigPath, 0) >= 0 {
+		return InstallPlan{}, fmt.Errorf("%s config path contains NUL", backend)
+	}
 	args := []string{exe, "--config", paths.ConfigPath, "run"}
 	switch backend {
 	case "launchd":
@@ -117,6 +123,9 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 			return InstallPlan{}, fmt.Errorf("cron interval must evenly divide one hour: %s", duration)
 		}
 		logPath := filepath.Join(paths.LogDir, "crawlctl-cron.log")
+		if strings.IndexByte(logPath, 0) >= 0 {
+			return InstallPlan{}, fmt.Errorf("cron log path contains NUL")
+		}
 		for _, path := range []string{exe, paths.ConfigPath, logPath} {
 			if strings.Contains(path, "\n") {
 				return InstallPlan{}, fmt.Errorf("cron paths must not contain newlines")
