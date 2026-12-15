@@ -462,3 +462,30 @@ func TestCacheSkipsAmbiguousWindowsDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheAcceptsWindowsDriveRelativeDotPaths(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive-relative paths")
+	}
+	root := t.TempDir()
+	nested := filepath.Join(root, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nested)
+	volume := filepath.VolumeName(nested)
+	if len(volume) != 2 || volume[1] != ':' {
+		t.Skip("requires a drive-letter temporary directory")
+	}
+	for _, tc := range []struct{ spelling, directory string }{
+		{volume + `.\cache`, filepath.Join(nested, "cache")},
+		{volume + `..\cache`, filepath.Join(root, "cache")},
+	} {
+		opts := Options{AppName: "fixture", CacheDir: tc.spelling}
+		writeCache(opts, cacheFile{CheckedAt: time.Unix(1, 0), LatestVersion: tc.spelling})
+		opts.CacheDir = tc.directory
+		if got, ok := readCache(opts); !ok || got.LatestVersion != tc.spelling {
+			t.Fatalf("drive-relative cache %q not found in %q", tc.spelling, tc.directory)
+		}
+	}
+}

@@ -308,7 +308,11 @@ func openCache(opts Options, create bool) (*os.Root, string, error) {
 		return nil, "", errors.New("release cache disabled")
 	}
 	if runtime.GOOS == "windows" {
-		for _, part := range strings.FieldsFunc(opts.CacheDir, func(r rune) bool { return r == '/' || r == '\\' }) {
+		path := opts.CacheDir
+		if volume := filepath.VolumeName(path); len(volume) == 2 && volume[1] == ':' {
+			path = path[2:]
+		}
+		for _, part := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
 			if part != "." && part != ".." && (strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ")) {
 				return nil, "", errors.New("ambiguous Windows release cache directory")
 			}
