@@ -438,3 +438,26 @@ func TestExportKeepsLockInSelectedPackRoot(t *testing.T) {
 		t.Fatalf("wrote to neighboring pack directory: %v, %v", entries, err)
 	}
 }
+
+func TestExportPreservesPackWhenManifestTextIsInvalid(t *testing.T) {
+	db := exportTestDB(t, "create table things(value text); insert into things values('original')")
+	root := t.TempDir()
+	opts := ExportOptions{DB: db, RootDir: root, Tables: []string{"things"}}
+	previous, err := Export(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := packBytes(t, root, previous)
+	mustExec(t, db, "update things set value='changed'")
+	opts.Sidecars = []Sidecar{{Name: "sidecar", Path: string([]byte{0xfe})}}
+	if _, err := Export(context.Background(), opts); err == nil {
+		t.Fatal("export committed a sidecar whose path cannot be represented in JSON")
+	}
+	if !reflect.DeepEqual(packBytes(t, root, previous), before) {
+		t.Fatal("failed export changed the previous manifest or shard")
+	}
+	generations, err := os.ReadDir(filepath.Join(root, "tables", ".generations"))
+	if err != nil || len(generations) != 1 {
+		t.Fatalf("failed export left generations %v, %v", generations, err)
+	}
+}

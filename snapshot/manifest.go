@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -67,10 +68,22 @@ func ReadManifest(rootDir string) (Manifest, error) {
 	return manifest, nil
 }
 
+func marshalManifest(manifest Manifest) ([]byte, error) {
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	// JSON encoding repairs invalid UTF-8, which can change paths or merge keys.
+	if err := validateExportValue(reflect.ValueOf(manifest), 0); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 // WriteManifest replaces the manifest through a synced temporary file.
 // Replacement is atomic on Unix; other platforms follow os.Rename semantics.
 func WriteManifest(rootDir string, manifest Manifest) error {
-	data, err := json.MarshalIndent(manifest, "", "  ")
+	data, err := marshalManifest(manifest)
 	if err != nil {
 		return fmt.Errorf("marshal manifest: %w", err)
 	}
