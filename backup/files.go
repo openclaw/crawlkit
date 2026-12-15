@@ -534,6 +534,10 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
+	// The directory can change while the payload is being verified.
+	if _, err := destination.target(logical); err != nil {
+		return false, err
+	}
 	// os.Rename replaces regular files, including via MoveFileEx with
 	// MOVEFILE_REPLACE_EXISTING on Windows, without first hiding the old file.
 	if err := os.Rename(tmpPath, target); err != nil {
@@ -655,38 +659,45 @@ func openSourceFile(source File, expected os.FileInfo) (*os.File, os.FileInfo, e
 // Check the actual names on this volume, including parent components.
 type restoreDirectory struct {
 	root  string
-	names map[string]map[string]bool
+	names map[string]directoryListing
+}
+
+type directoryListing struct {
+	info  os.FileInfo
+	names map[string]bool
 }
 
 func newRestoreDirectory(root string) *restoreDirectory {
-	return &restoreDirectory{root: root, names: make(map[string]map[string]bool)}
+	return &restoreDirectory{root: root, names: make(map[string]directoryListing)}
 }
 
 func (d *restoreDirectory) checkName(parent, name string) error {
-	names := d.names[parent]
-	if names == nil {
+	path := filepath.Join(parent, name)
+	if _, err := os.Lstat(path); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	dir, err := os.Stat(parent)
+	if err != nil {
+		return err
+	}
+	listing, ok := d.names[parent]
+	if !ok || !os.SameFile(listing.info, dir) || !listing.info.ModTime().Equal(dir.ModTime()) {
 		entries, err := os.ReadDir(parent)
 		if err != nil {
 			return err
 		}
-		names = make(map[string]bool, len(entries))
-		for _, e := range entries {
-			names[e.Name()] = true
+		listing = directoryListing{info: dir, names: make(map[string]bool, len(entries))}
+		for _, entry := range entries {
+			listing.names[entry.Name()] = true
 		}
-		d.names[parent] = names
+		d.names[parent] = listing
 	}
-	if names[name] {
-		return nil
-	}
-	path := filepath.Join(parent, name)
-	if _, err := os.Lstat(path); err == nil {
+	if !listing.names[name] {
 		return fmt.Errorf("restore path aliases a different directory entry: %s", path)
-	} else if !os.IsNotExist(err) {
-		return err
 	}
-	// Restore is sequential and stops on its first error. Reserve this spelling
-	// for the directory or file that this step is about to create.
-	names[name] = true
 	return nil
 }
 
