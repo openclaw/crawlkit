@@ -395,7 +395,7 @@ func ResolveShardPath(repo, rel string) (string, error) {
 }
 
 func cleanShardPath(rel string) (string, error) {
-	if strings.ContainsRune(rel, '\\') {
+	if strings.ContainsAny(rel, "\\\x00") {
 		return "", fmt.Errorf("invalid backup shard path: %s", rel)
 	}
 	clean := path.Clean(strings.TrimSpace(rel))

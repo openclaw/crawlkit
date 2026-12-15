@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject shard paths containing NUL during backup preflight, before any earlier attachment is restored.
+
 - Reject a nonregular backup manifest before reading it during refresh or manual pruning.
 
 - Restore attachments whose destination name occupies the filesystem’s full component length.

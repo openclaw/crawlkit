@@ -535,16 +535,17 @@ func TestRestoreValidatesAllFileMetadataBeforeWriting(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, prefix, diagnostic string
-		badShard                 bool
+		badShard                 string
 	}{
 		{name: "later prefix mismatch", prefix: "attachments", diagnostic: "outside required prefix"},
-		{name: "later invalid shard", diagnostic: "escapes backup root", badShard: true},
+		{name: "later invalid shard", diagnostic: "escapes backup root", badShard: "../escape.age"},
+		{name: "later shard contains NUL", diagnostic: "invalid backup shard path", badShard: "data/bad\x00.age"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			current := manifest
 			current.Files = append([]FileEntry(nil), manifest.Files...)
-			if tc.badShard {
-				current.Files[1].Shard = "../escape.age"
+			if tc.badShard != "" {
+				current.Files[1].Shard = tc.badShard
 			}
 			target := t.TempDir()
 			if err := os.Mkdir(filepath.Join(target, "attachments"), 0o700); err != nil {
