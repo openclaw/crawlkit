@@ -62,8 +62,7 @@ func makeStableDir(parent string) (string, error) {
 			}
 		}
 		if err != nil {
-			_ = os.Remove(path)
-			return "", err
+			return path, err
 		}
 		return path, nil
 	}

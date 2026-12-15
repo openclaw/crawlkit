@@ -129,9 +129,15 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	if attempts <= 0 {
 		attempts = DefaultStableAttempts
 	}
-	tmp, err := makeStableDir(opts.TempDir)
-	if err != nil {
-		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", err)
+	tmp, setupErr := makeStableDir(opts.TempDir)
+	if tmp == "" {
+		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
+	}
+	removeDir := os.RemoveAll
+	if setupErr != nil {
+		// The stage was created, but its mode or ACL could not be established.
+		// It has received no files from us.
+		removeDir = os.Remove
 	}
 	var cleanupMu sync.Mutex
 	removed := false
@@ -139,7 +145,8 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		cleanupMu.Lock()
 		defer cleanupMu.Unlock()
 		if !removed {
-			removed = os.RemoveAll(tmp) == nil
+			err := removeDir(tmp)
+			removed = err == nil || errors.Is(err, os.ErrNotExist)
 		}
 	}
 	succeeded := false
@@ -148,6 +155,10 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			remove()
 		}
 	}()
+
+	if setupErr != nil {
+		return "", nil, remove, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
+	}
 
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
