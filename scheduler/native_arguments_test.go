@@ -1,7 +1,10 @@
 package scheduler
 
 import (
+	"encoding/xml"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,6 +100,47 @@ func TestWindowsPlanEnforcesMinuteRange(t *testing.T) {
 				}
 				if err != nil || !strings.Contains(strings.Join(plan.Command, " "), "/SC MINUTE /MO "+tc.modifier+" /TR ") {
 					t.Fatalf("valid plan = %+v, %v; want minute modifier %s", plan, err, tc.modifier)
+				}
+			})
+		}
+	}
+}
+
+func TestLaunchdPlanPreservesPaths(t *testing.T) {
+	for _, fragment := range []string{"&<>\"'", "\t\r\n", "\uFFFD", "\U0001F680", "\x00", "\v", "\x1f", "\uFFFE", "\uFFFF", "\xff"} {
+		for _, field := range []string{"executable", "config", "logs"} {
+			t.Run(fmt.Sprintf("%s/%x", field, fragment), func(t *testing.T) {
+				opts := InstallOptions{Backend: "launchd", Executable: "/bin/crawlctl", Paths: Paths{ConfigPath: "/tmp/config.toml", LogDir: "/tmp/logs"}}
+				switch field {
+				case "executable":
+					opts.Executable += fragment
+				case "config":
+					opts.Paths.ConfigPath += fragment
+				case "logs":
+					opts.Paths.LogDir += fragment
+				}
+				plan, err := PlanInstall(opts)
+				switch fragment {
+				case "\x00", "\v", "\x1f", "\uFFFE", "\uFFFF", "\xff":
+					if err == nil || plan.Content != "" {
+						t.Fatal("expected rejection of an unrepresentable plist path")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				var plist struct {
+					Args    []string `xml:"dict>array>string"`
+					Strings []string `xml:"dict>string"`
+				}
+				if err := xml.Unmarshal([]byte(plan.Content), &plist); err != nil {
+					t.Fatal(err)
+				}
+				wantArgs := []string{opts.Executable, "--config", opts.Paths.ConfigPath, "run"}
+				wantStrings := []string{"org.openclaw.crawlctl", filepath.Join(opts.Paths.LogDir, "crawlctl.launchd.out.log"), filepath.Join(opts.Paths.LogDir, "crawlctl.launchd.err.log")}
+				if !slices.Equal(plist.Args, wantArgs) || !slices.Equal(plist.Strings, wantStrings) {
+					t.Fatalf("decoded launchd paths = %q, %q; want %q, %q", plist.Args, plist.Strings, wantArgs, wantStrings)
 				}
 			})
 		}
