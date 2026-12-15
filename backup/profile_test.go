@@ -682,3 +682,48 @@ func TestEnsureHybridIdentityConcurrentCreatorsAgree(t *testing.T) {
 }
 
 var _ age.RecipientWithLabels = profileExtraRecipient{}
+
+func TestSnapshotRefreshUsesCurrentRecordMetadata(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		for _, change := range []string{"row count", "renamed legacy table"} {
+			t.Run(string(profile)+"/"+change, func(t *testing.T) {
+				cfg := profileConfig(t, profile)
+				shards := profileShards()
+				prior, err := WriteSnapshot(t.Context(), cfg, shards, Manifest{})
+				profileOK(t, err)
+				switch change {
+				case "row count":
+					prior.Shards[0].Rows++
+				case "renamed legacy table":
+					// Early archives stored the shard at its logical path.
+					stored, err := ResolveShardPath(cfg.Repo, prior.Shards[0].Path)
+					profileOK(t, err)
+					legacy, err := ResolveShardPath(cfg.Repo, shards[0].Path)
+					profileOK(t, err)
+					profileOK(t, os.Rename(stored, legacy))
+					prior.Shards[0].Path = shards[0].Path
+					shards[0].Table = "renamed"
+				}
+				raw, err := json.Marshal(prior)
+				profileOK(t, err)
+				profileWrite(t, filepath.Join(cfg.Repo, "manifest.json"), raw)
+				next, err := WriteSnapshot(t.Context(), cfg, shards, prior)
+				profileOK(t, err)
+				stored, err := ReadManifest(cfg.Repo)
+				profileOK(t, err)
+				if !reflect.DeepEqual(stored.Shards, next.Shards) || !reflect.DeepEqual(stored.Counts, next.Counts) || len(next.Shards) != 1 {
+					t.Fatal("published manifest differs from returned shard metadata")
+				}
+				entry := next.Shards[0]
+				if entry.Table != shards[0].Table || entry.Rows != 1 || entry.Path != prior.Shards[0].Path {
+					t.Fatalf("refresh retained stale metadata or replaced the verified object: %+v", entry)
+				}
+				decoded, err := ReadSnapshot(cfg, stored)
+				profileOK(t, err)
+				if len(decoded) != 1 || decoded[0].Entry != entry {
+					t.Fatal("restored record differs from the refreshed manifest")
+				}
+			})
+		}
+	}
+}

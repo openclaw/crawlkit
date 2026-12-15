@@ -286,6 +286,8 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 		}
 		if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() &&
 			verifiedStoredPayload(ctx, cfg, target, hash, int64(len(plaintext))) {
+			oldEntry.Table = table
+			oldEntry.Rows = rows
 			oldEntry.Bytes = info.Size()
 			return oldEntry, nil
 		}

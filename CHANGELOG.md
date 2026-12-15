@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh row counts and table names when a backup reuses a verified encrypted shard.
+
 - Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
 
 - Use the selected POSIX archive directory consistently for backup manifests, writer locks, encrypted objects and stale-shard cleanup.
