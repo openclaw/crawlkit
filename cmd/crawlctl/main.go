@@ -238,7 +238,11 @@ func (a *app) runJobs(ctx context.Context, args []string) error {
 		return nil
 	}
 	for _, record := range records {
-		fmt.Fprintf(a.stdout, "%s: %s exit=%d log=%s\n", record.Job, record.Status, record.ExitCode, record.LogPath)
+		detail := "log=" + record.LogPath
+		if record.LogPath == "" && record.Error != "" {
+			detail = record.Error
+		}
+		fmt.Fprintf(a.stdout, "%s: %s exit=%d %s\n", record.Job, record.Status, record.ExitCode, detail)
 	}
 	if failed > 0 {
 		return jobFailureError{Count: failed}
@@ -385,9 +389,19 @@ parseArgs:
 		return err
 	}
 	for i := len(history) - 1; i >= 0; i-- {
-		if job == "" || history[i].Job == job {
-			return printTail(a.stdout, history[i].LogPath, tail)
+		record := history[i]
+		if job != "" && record.Job != job {
+			continue
 		}
+		if record.LogPath != "" || record.Error == "" {
+			err := printTail(a.stdout, record.LogPath, tail)
+			// Older prelaunch failures recorded a path without creating the log.
+			if !errors.Is(err, os.ErrNotExist) || len(record.Command) != 0 || record.Error == "" {
+				return err
+			}
+		}
+		_, err := fmt.Fprintln(a.stdout, record.Error)
+		return err
 	}
 	return fmt.Errorf("no logs found")
 }

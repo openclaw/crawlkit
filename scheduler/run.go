@@ -80,7 +80,7 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 			}
 		}
 		if err != nil {
-			record := failedRecord(now, name, nil, "", opts.Paths.LogDir, err)
+			record := failedRecord(now, name, err)
 			records = append(records, record)
 			if err := appendHistory(opts.Paths.History, record); err != nil && historyErr == nil {
 				historyErr = err
@@ -99,6 +99,8 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 			}
 			if record.Status == "success" {
 				fmt.Fprintf(opts.Stdout, "%s ok duration=%dms\n", record.Job, record.DurationMs)
+			} else if record.LogPath == "" {
+				fmt.Fprintf(opts.Stderr, "%s failed: %s\n", record.Job, record.Error)
 			} else {
 				fmt.Fprintf(opts.Stderr, "%s failed exit=%d log=%s\n", record.Job, record.ExitCode, record.LogPath)
 			}
@@ -185,7 +187,6 @@ func runCommand(ctx context.Context, now func() time.Time, logDir, jobName, repo
 		return finishRecord(now, record, start)
 	}
 	logPath := filepath.Join(logDir, safeName(jobName)+"-"+start.UTC().Format("20060102T150405Z")+"-"+record.ID+".log")
-	record.LogPath = logPath
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		record.Error = err.Error()
 		return finishRecord(now, record, start)
@@ -195,6 +196,7 @@ func runCommand(ctx context.Context, now func() time.Time, logDir, jobName, repo
 		record.Error = err.Error()
 		return finishRecord(now, record, start)
 	}
+	record.LogPath = logPath
 	defer logFile.Close()
 	logWriter := io.Writer(logFile)
 	if maxLogBytes > 0 {
@@ -251,19 +253,16 @@ func finishRecord(now func() time.Time, record RunRecord, start time.Time) RunRe
 	return record
 }
 
-func failedRecord(now func() time.Time, name string, command []string, repo, logDir string, err error) RunRecord {
+func failedRecord(now func() time.Time, name string, err error) RunRecord {
 	start := now().UTC()
 	record := RunRecord{
 		ID:         randomID(),
 		Job:        name,
-		Command:    append([]string(nil), command...),
-		Repo:       repo,
 		StartedAt:  start.Format(time.RFC3339Nano),
 		FinishedAt: start.Format(time.RFC3339Nano),
 		Status:     "failed",
 		ExitCode:   1,
 		Error:      err.Error(),
-		LogPath:    filepath.Join(logDir, safeName(name)+"-"+start.Format("20060102T150405Z")+".log"),
 	}
 	return record
 }

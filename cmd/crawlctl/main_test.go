@@ -609,3 +609,42 @@ func TestStatusFormatsSelectSameFinishForRepository(t *testing.T) {
 		t.Fatalf("JSON status %q, error %v", out.String(), err)
 	}
 }
+
+func TestPrelaunchFailureReportsDiagnosticWithoutLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crawlctl.toml")
+	cfg := scheduler.DefaultConfig()
+	cfg.Jobs["sync"] = scheduler.Job{Enabled: true, Every: "30s", Command: []string{"unused"}}
+	paths, err := scheduler.Save(path, cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	a := app{stdout: &out, stderr: ioDiscard{}, config: path}
+	var failed jobFailureError
+	if err := a.runJobs(t.Context(), nil); !errors.As(err, &failed) || failed.Count != 1 {
+		t.Fatalf("unexpected run result %v", err)
+	}
+	if !strings.Contains(out.String(), "invalid interval") || strings.Contains(out.String(), "log=") {
+		t.Fatalf("unexpected run output %q", out.String())
+	}
+	records, err := scheduler.ReadHistory(paths.History)
+	if err != nil || len(records) != 1 || records[0].LogPath != "" {
+		t.Fatalf("prelaunch history %+v, error %v", records, err)
+	}
+	for _, legacy := range []bool{false, true} {
+		if legacy {
+			records[0].LogPath = filepath.Join(paths.LogDir, "never-created.log")
+			data, err := json.Marshal(records[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(paths.History, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out.Reset()
+		if err := a.runLogs([]string{"sync"}); err != nil || out.String() != records[0].Error+"\n" {
+			t.Fatalf("legacy %t: logs %q, error %v", legacy, out.String(), err)
+		}
+	}
+}
