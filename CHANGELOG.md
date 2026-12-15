@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject a nonregular backup manifest before reading it during refresh or manual pruning.
+
 - Restore attachments whose destination name occupies the filesystem’s full component length.
 
 - Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases, including when it resolves to the data root. Obsolete ciphertext names that have become directories survive cleanup. Pruning preserves the links and payload needed to read retained records and published attachments and unlinks unrelated stale links, including cycles. Repeated hints that resolve to one directory entry fill a single shard slot. Distinct hard-link names remain eligible independently.

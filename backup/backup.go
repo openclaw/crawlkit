@@ -449,7 +449,19 @@ func DecodeJSONL[T any](plaintext []byte, out *[]T) error {
 }
 
 func ReadManifest(repo string) (Manifest, error) {
-	data, err := os.ReadFile(pathjoin.Under(repo, "manifest.json")) // #nosec G304 -- repo is configured by caller.
+	file, err := os.OpenFile(pathjoin.Under(repo, "manifest.json"), os.O_RDONLY|manifestReadFlags, 0) // #nosec G304 -- repo is configured by caller.
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return Manifest{}, fmt.Errorf("backup manifest is not a regular file: %s", file.Name())
+	}
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return Manifest{}, err
 	}
