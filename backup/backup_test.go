@@ -346,3 +346,73 @@ func TestJSONLRowLimitAllowsMultipleBoundaryRows(t *testing.T) {
 		t.Fatal("boundary rows did not round-trip")
 	}
 }
+
+func TestBackupArchiveUsesSelectedDirectory(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("POSIX directory selection")
+	}
+	base := t.TempDir()
+	child := filepath.Join(base, "physical", "child")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(child, link); err != nil {
+		t.Fatal(err)
+	}
+	selected := filepath.Join(base, "physical", "archive")
+	spelling := link + "/../archive"
+	neighbor := filepath.Join(base, "archive")
+	old := Manifest{Format: 1, Counts: map[string]int{"neighbor": 7}}
+	if err := WriteManifest(neighbor, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadManifest(spelling); !os.IsNotExist(err) {
+		t.Fatalf("read before archive creation: %v", err)
+	}
+	identity := filepath.Join(base, "identity")
+	recipient, err := EnsureIdentity(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Repo: spelling, Identity: identity, Recipients: []string{recipient}}
+	// The low-level writer can create the archive before a manifest exists.
+	prior, err := WriteShard(cfg, Manifest{}, "records", "data/prior.age", []byte("prior"), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(selected, filepath.FromSlash(prior.Path))); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteManifest(spelling, Manifest{Format: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := WriteSnapshot(t.Context(), cfg, []Shard{{Table: "items", Path: "data/items.age", Rows: []string{"one"}}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := ReadManifest(selected)
+	if err != nil || !EquivalentManifest(got, disk) {
+		t.Fatalf("selected manifest: %+v, %v", disk, err)
+	}
+	if _, err := os.Stat(filepath.Join(selected, ".crawlkit-backup.lock")); err != nil {
+		t.Fatal(err)
+	}
+	shards, err := ReadSnapshot(cfg, got)
+	if err != nil || len(shards) != 1 || string(shards[0].Plaintext) != "\"one\"\n" {
+		t.Fatalf("read selected snapshot: %+v, %v", shards, err)
+	}
+	if err := RemoveStaleShards(spelling, got.Shards); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(selected, filepath.FromSlash(prior.Path))); !os.IsNotExist(err) {
+		t.Fatalf("obsolete shard remains: %v", err)
+	}
+	other, err := ReadManifest(neighbor)
+	if err != nil || !EquivalentManifest(old, other) {
+		t.Fatalf("neighbor manifest: %+v, %v", other, err)
+	}
+	if _, err := os.Stat(filepath.Join(neighbor, "data")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected neighbor data: %v", err)
+	}
+}

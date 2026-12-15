@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 // CryptoProfile selects a backup format explicitly. Its zero value preserves
@@ -268,15 +269,19 @@ func validateArchiveRoot(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	repo, err := pathjoin.ResolveDir(cfg.Repo)
+	if err != nil {
+		return err
+	}
 	for _, entry := range entries {
 		if entry.Name() == ".git" {
-			if err := validateInitialGitDir(filepath.Join(cfg.Repo, ".git")); err != nil {
+			if err := validateInitialGitDir(filepath.Join(repo, ".git")); err != nil {
 				return fmt.Errorf("initial hybrid backup requires a new archive root: %w", err)
 			}
 			continue
 		}
 		if entry.Name() == "data" && entry.IsDir() {
-			if err := filepath.WalkDir(filepath.Join(cfg.Repo, "data"), func(_ string, item os.DirEntry, walkErr error) error {
+			if err := filepath.WalkDir(filepath.Join(repo, "data"), func(_ string, item os.DirEntry, walkErr error) error {
 				if walkErr != nil {
 					return walkErr
 				}

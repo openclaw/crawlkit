@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the selected POSIX archive directory consistently for backup manifests, writer locks, encrypted objects and stale-shard cleanup.
+
 - Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
 
 - Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
