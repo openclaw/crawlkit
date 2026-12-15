@@ -33,9 +33,11 @@ func PlanIncrementalImport(previous, current Manifest) ImportPlan {
 	return planIncrementalImport(previous, current, false)
 }
 
-// PlanMergeImport prepares a monotonic cache refresh. Changed snapshot files
-// are upserted without deleting rows that disappeared from the snapshot. Use
-// PlanIncrementalImport when the destination must exactly mirror the source.
+// PlanMergeImport selects new and changed files for upsert, preserving local
+// rows when the plan's impact is ImportImpactMerge. Removed shards, changed
+// columns or missing fingerprints can require replacing a table. A version
+// change or removed table requires a full import. Check Impact before applying
+// a plan to a destination that must retain local rows.
 func PlanMergeImport(previous, current Manifest) ImportPlan {
 	return planIncrementalImport(previous, current, true)
 }
