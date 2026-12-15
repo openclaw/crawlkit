@@ -89,6 +89,39 @@ func TestEnsureRepoCommitDirty(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoReturnsMetadataLookupErrors(t *testing.T) {
+	root := t.TempDir()
+	paths := map[string]string{"invalid path": filepath.Join(root, "invalid\x00name")}
+	if runtime.GOOS != "windows" {
+		loop := filepath.Join(root, "loop")
+		if err := os.Mkdir(loop, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(".git", filepath.Join(loop, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		paths["cyclic metadata link"] = loop
+	}
+	for label, repo := range paths {
+		t.Run(label, func(t *testing.T) {
+			metadata := filepath.Join(repo, ".git")
+			_, statErr := os.Stat(metadata)
+			var want *os.PathError
+			if !errors.As(statErr, &want) || errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("expected a metadata lookup failure, got %v", statErr)
+			}
+			for _, remote := range []string{"", filepath.Join(root, "remote")} {
+				opts := Options{RepoPath: repo, Remote: remote, Git: filepath.Join(root, "missing-git")}
+				err := EnsureRepo(t.Context(), opts)
+				var got *os.PathError
+				if !errors.As(err, &got) || got.Op != want.Op || got.Path != want.Path || !errors.Is(err, want.Err) {
+					t.Errorf("EnsureRepo(remote=%q) = %v, want %v", remote, err, statErr)
+				}
+			}
+		})
+	}
+}
+
 func TestEnsureRepoRejectsBlankPath(t *testing.T) {
 	for _, path := range []string{"", " \t "} {
 		if err := EnsureRepo(context.Background(), Options{RepoPath: path}); err == nil {

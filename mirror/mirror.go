@@ -51,6 +51,8 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 			return setOrigin(ctx, opts)
 		}
 		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect repository metadata: %w", err)
 	}
 	if opts.Remote != "" {
 		if err := run(ctx, ".", opts.Git, "clone", "--", opts.Remote, opts.RepoPath); err != nil {
