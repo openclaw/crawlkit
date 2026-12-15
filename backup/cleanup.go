@@ -89,43 +89,78 @@ func sameBackupEntry(a, b backupEntry) (bool, error) {
 	return an == bn, err
 }
 
-// Include both the selected entry and each leaf it needs for a later open.
-// Keep relative link payloads verbatim so the kernel resolves parent components.
+// Strip only trailing separators. Cleaning the path could change which
+// directory the kernel selects when a symlink precedes a parent component.
+func entryPath(path string) string {
+	volume := len(filepath.VolumeName(path))
+	for len(path) > volume && os.IsPathSeparator(path[len(path)-1]) {
+		path = path[:len(path)-1]
+	}
+	if len(path) == volume {
+		return ""
+	}
+	return path
+}
+
+// Include the files and directory links traversed by retained names.
+// A stale symlink can then be compared and unlinked without following it.
 func retainedObjects(ctx context.Context, keep map[string]bool) (map[entryHint][]backupEntry, error) {
 	byFile := make(map[entryHint][]backupEntry)
 	seen := make(map[string]bool)
+	var pending []string
 	for path := range keep {
-		for !seen[path] {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			seen[path] = true
-			info, err := os.Lstat(path)
-			if errors.Is(err, os.ErrNotExist) {
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			key := hint(info)
-			byFile[key] = append(byFile[key], backupEntry{path, info})
-			if info.Mode()&os.ModeSymlink == 0 {
-				break
-			}
-			// Consult the native resolver for cycles before expanding the link.
-			if _, err := os.Stat(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-			next, err := os.Readlink(path)
-			if err != nil {
-				return nil, err
-			}
-			if !filepath.IsAbs(next) {
-				parent, _ := filepath.Split(path)
+		pending = append(pending, path)
+	}
+	for len(pending) != 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		last := len(pending) - 1
+		path := entryPath(pending[last])
+		pending = pending[:last]
+		if path == "" || seen[path] {
+			continue
+		}
+		seen[path] = true
+		parent, _ := filepath.Split(path)
+		pending = append(pending, parent)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() {
+			continue
+		}
+		key := hint(info)
+		byFile[key] = append(byFile[key], backupEntry{path, info})
+		if info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		// The native resolver detects cycles, including links containing "..".
+		if _, err := os.Stat(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		next, err := os.Readlink(path)
+		if err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(next) {
+			switch {
+			case filepath.VolumeName(next) != "":
+				next, err = filepath.Abs(next)
+				if err != nil {
+					return nil, err
+				}
+			case len(next) > 0 && os.IsPathSeparator(next[0]):
+				next = filepath.VolumeName(path) + next
+			default:
 				next = parent + next
 			}
-			path = next
 		}
+		pending = append(pending, next)
 	}
 	return byFile, nil
 }
@@ -133,7 +168,7 @@ func retainedObjects(ctx context.Context, keep map[string]bool) (map[entryHint][
 // Names already matched verbatim are excluded by the caller. Resolve the
 // remaining entries before unlinking anything in the archive.
 func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates []string) ([]string, error) {
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || len(keep) == 0 {
 		return candidates, ctx.Err()
 	}
 	byFile, err := retainedObjects(ctx, keep)
@@ -151,19 +186,6 @@ func unretainedBackupPaths(ctx context.Context, keep map[string]bool, candidates
 		}
 		if err != nil {
 			return nil, err
-		}
-		if info.IsDir() {
-			return nil, fmt.Errorf("expected a backup object, found directory: %s", path)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			target, err := os.Stat(path)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-			if target != nil && target.IsDir() {
-				// Other retained names may traverse this directory link.
-				continue
-			}
 		}
 		retained := false
 		for _, entry := range byFile[hint(info)] {
