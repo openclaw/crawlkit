@@ -48,6 +48,47 @@ func TestSnapshotFileThroughShortAliasOfDeepDirectory(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("Darwin 1024-byte pathname limit")
 	}
+	base, deep, short := deepCaptureDirectory(t)
+	for _, shape := range []string{"short-alias", "long-clean-lookup"} {
+		t.Run(shape, func(t *testing.T) {
+			dir := short + "/child/../dest"
+			if shape == "long-clean-lookup" {
+				// The short and clean directories are identical, but appending the
+				// filename to the absolute link target exceeds the kernel limit.
+				if err := os.Symlink(filepath.Join(deep, "dest"), filepath.Join(base, "cache")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("dest", filepath.Join(deep, "cache")); err != nil {
+					t.Fatal(err)
+				}
+				// Clean "hop/../cache" to the cache link under base.
+				if err := os.Symlink(filepath.Join("short", "child"), filepath.Join(base, "hop")); err != nil {
+					t.Fatal(err)
+				}
+				dir = filepath.Join(base, "hop") + "/../cache"
+			}
+			source := filepath.Join(base, "input")
+			writeFile(t, source, "captured")
+			snap, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: dir, Name: "readable-capture"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(snap.Path); err != nil || string(got) != "captured" {
+				t.Fatalf("read capture through returned path: %q, %v", got, err)
+			}
+			entries, err := os.ReadDir(short + "/dest")
+			if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(snap.Path) {
+				t.Fatalf("destination entries: %v, %v", entries, err)
+			}
+			if err := os.Remove(snap.Path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func deepCaptureDirectory(t *testing.T) (string, string, string) {
+	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -70,19 +111,7 @@ func TestSnapshotFileThroughShortAliasOfDeepDirectory(t *testing.T) {
 	if err := os.Symlink(relative, short); err != nil {
 		t.Fatal(err)
 	}
-	source := filepath.Join(base, "input")
-	writeFile(t, source, "captured")
-	snap, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: short + "/child/../dest"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(snap.Path); err != nil || string(got) != "captured" {
-		t.Fatalf("read capture through returned path: %q, %v", got, err)
-	}
-	entries, err := os.ReadDir(short + "/dest")
-	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(snap.Path) {
-		t.Fatalf("destination entries: %v, %v", entries, err)
-	}
+	return base, deep, short
 }
 
 func TestSnapshotFileRetainsUsableRelativeSpelling(t *testing.T) {

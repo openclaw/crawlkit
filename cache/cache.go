@@ -97,7 +97,11 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if clean := filepath.Join(opts.CacheDir, leaf); clean != target {
 		original, err := os.Stat(opts.CacheDir)
 		if alternate, altErr := os.Stat(filepath.Dir(clean)); err == nil && altErr == nil && os.SameFile(original, alternate) {
-			target = clean
+			// The directory lookup alone can fit even when the full lookup
+			// exceeds the filesystem's pathname limit.
+			if _, err := os.Lstat(clean); err == nil {
+				target = clean
+			}
 		}
 	}
 	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
