@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change.
+
 - Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
 
 - Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.

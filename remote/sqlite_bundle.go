@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 const (
@@ -200,9 +202,14 @@ func buildGzipSQLiteBundleWithSourceCopy(
 	if contentType == "" {
 		contentType = "application/vnd.sqlite3"
 	}
-	tmpDir, err := os.MkdirTemp(opts.WorkDir, "crawl-sqlite-bundle-*")
+	created, err := os.MkdirTemp(opts.WorkDir, "crawl-sqlite-bundle-*")
 	if err != nil {
 		return SQLiteBundleBuild{}, fmt.Errorf("create sqlite bundle dir: %w", err)
+	}
+	tmpDir, err := pathjoin.AbsoluteDir(created)
+	if err != nil {
+		_ = os.Remove(created)
+		return SQLiteBundleBuild{}, fmt.Errorf("resolve sqlite bundle dir: %w", err)
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 	defer func() {
