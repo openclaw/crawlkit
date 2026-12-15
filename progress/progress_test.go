@@ -2,6 +2,7 @@ package progress
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -82,6 +83,47 @@ func TestTrackerAddIsAtomic(t *testing.T) {
 	wg.Wait()
 	if got := tracker.current(); got != 100 {
 		t.Fatalf("done = %d, want 100", got)
+	}
+}
+
+func TestConcurrentFinishCapturesAConsistentCount(t *testing.T) {
+	failure := errors.New("stopped")
+	for range 32 {
+		var out bytes.Buffer
+		tracker := New(slog.New(slog.NewJSONHandler(&out, nil)), Options{Total: 10})
+		start := make(chan struct{})
+		var group sync.WaitGroup
+		group.Go(func() { <-start; tracker.Add(1) })
+		group.Go(func() { <-start; tracker.Set(4) })
+		group.Go(func() { <-start; tracker.Finish(failure, "sample", "overlap") })
+		close(start)
+		group.Wait()
+		tracker.Finish(failure, "sample", "settled")
+
+		counts := map[string]int{}
+		for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte{'\n'}) {
+			var record struct {
+				Sample string
+				Done   int
+			}
+			if err := json.Unmarshal(line, &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Sample != "" {
+				if _, exists := counts[record.Sample]; exists {
+					t.Fatalf("duplicate %s observation", record.Sample)
+				}
+				counts[record.Sample] = record.Done
+			}
+		}
+		// Add then Set passes through 0, 1, 4. Set then Add passes
+		// through 0, 4, 5. Handler delivery order does not affect the count.
+		overlap, sampled := counts["overlap"]
+		settled := counts["settled"]
+		if !sampled || !(settled == 4 && slices.Contains([]int{0, 1, 4}, overlap) ||
+			settled == 5 && slices.Contains([]int{0, 4, 5}, overlap)) {
+			t.Fatalf("inconsistent progress observations: %v", counts)
+		}
 	}
 }
 
