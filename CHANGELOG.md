@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow SQLite captures through a separate hard link to a directory symlink being replaced.
+
 - Stage SQLite copies through the selected directory spelling and return paths that can reopen every captured bundle member and the previous files retained after a failed rollback.
 
 - Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy. Report the stage path when failed-capture cleanup also fails.

@@ -262,18 +262,23 @@ func sameSQLiteEntry(a, b, stage string) (bool, error) {
 	}
 	storedA, knownA := storedEntryName(a)
 	storedB, knownB := storedEntryName(b)
-	if knownA && knownB {
-		return storedA == storedB, nil
+	if knownA && knownB && storedA != storedB {
+		return false, nil
 	}
 	if ad == "" {
 		ad = "."
 	}
 	names, err := bundleNames(ad)
+	// Some volumes return one stored name for two hard links to the
+	// same symlink. Separate listed names identify separate entries.
+	if err == nil && names[an] && names[bn] {
+		return false, nil
+	}
+	if knownA && knownB {
+		return true, nil
+	}
 	if err != nil {
 		return false, err
-	}
-	if names[an] && names[bn] {
-		return false, nil
 	}
 	// An aliased spelling of this inode cannot safely distinguish hard links.
 	return false, fmt.Errorf("cannot distinguish sqlite source entry %q from destination %q", a, b)
