@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestSnapshotFileThroughMetadataRestrictedAncestor(t *testing.T) {
+func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 	if len(os.Args) >= 4 && os.Args[len(os.Args)-2] == "capture-access-child" {
 		base := os.Args[len(os.Args)-1]
 		guarded := filepath.Join(base, "guarded")
@@ -23,11 +23,11 @@ func TestSnapshotFileThroughMetadataRestrictedAncestor(t *testing.T) {
 			if component == "alias" {
 				selected = filepath.Join(guarded, "physical", "dest")
 			}
-			file, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: spelled, Name: component})
+			bundle, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: spelled, Name: component + ".db"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			path := file.Path
+			path := bundle.Path
 			got, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)
@@ -59,7 +59,7 @@ func TestSnapshotFileThroughMetadataRestrictedAncestor(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(base, "input"), "data")
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-metadata (literal %q))", guarded)
-	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestSnapshotFileThroughMetadataRestrictedAncestor$", "--", "capture-access-child", base)
+	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestCaptureThroughMetadataRestrictedAncestor$", "--", "capture-access-child", base)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("restricted capture: %v\n%s", err, out)
 	}

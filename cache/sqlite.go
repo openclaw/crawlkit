@@ -25,6 +25,24 @@ type SQLiteSnapshot struct {
 	SizeBytes  int64    `json:"size_bytes"`
 }
 
+// When a parent denies metadata access, child lookups can still succeed. Keep
+// the literal traversal unless the cleaned spelling selects the same directory.
+func captureDirectory(dir string) (string, error) {
+	resolved, err := pathjoin.ResolveDir(dir)
+	if !errors.Is(err, os.ErrPermission) {
+		return resolved, err
+	}
+	literal, statErr := os.Stat(dir)
+	if statErr != nil {
+		return "", err
+	}
+	clean := filepath.Clean(dir)
+	if info, err := os.Stat(clean); err == nil && os.SameFile(info, literal) {
+		return clean, nil
+	}
+	return dir, nil
+}
+
 // SnapshotSQLite copies a SQLite database and its optional WAL/SHM sidecars.
 // SourcePath, DestinationDir and Name retain literal whitespace. Ambiguous trailing
 // spaces or dots in Windows path components are rejected.
@@ -65,7 +83,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot dir: %w", err)
 	}
-	destination, err = pathjoin.ResolveDir(destination)
+	destination, err = captureDirectory(destination)
 	if err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
 	}
@@ -80,13 +98,13 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 		}
 	}()
 	for _, dir := range []string{"next", "previous"} {
-		if err := os.Mkdir(filepath.Join(stage, dir), 0o700); err != nil {
+		if err := os.Mkdir(pathjoin.Under(stage, dir), 0o700); err != nil {
 			return SQLiteSnapshot{}, err
 		}
 	}
-	stagedPath := filepath.Join(stage, "next", name)
+	stagedPath := pathjoin.Under(stage, "next", name)
 
-	result := SQLiteSnapshot{SourcePath: source, Path: filepath.Join(destination, name)}
+	result := SQLiteSnapshot{SourcePath: source, Path: pathjoin.Under(destination, name)}
 	copiedSuffixes := map[string]bool{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		size, copied, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes)
@@ -102,7 +120,7 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 			result.SizeBytes += size
 		}
 	}
-	retainStage, err = publishSQLiteBundle(stagedPath, filepath.Join(stage, "previous", name), result.Path, copiedSuffixes)
+	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, copiedSuffixes)
 	if err != nil {
 		return SQLiteSnapshot{}, err
 	}
@@ -211,7 +229,8 @@ func copyOptionalFile(source, target string, maxBytes int64) (int64, bool, error
 	if maxBytes > 0 && info.Size() > maxBytes {
 		return 0, false, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-")
+	parent, leaf := filepath.Split(target)
+	tmp, err := os.CreateTemp(parent, "."+leaf+".tmp-")
 	if err != nil {
 		return 0, false, fmt.Errorf("create sqlite snapshot: %w", err)
 	}
