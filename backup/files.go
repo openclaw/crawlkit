@@ -494,6 +494,7 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 		return false, err
 	}
 	tmpPath := tmp.Name()
+	destination.changed(filepath.Dir(target), filepath.Base(tmpPath), "")
 	defer os.Remove(tmpPath)
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
@@ -543,6 +544,7 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	if err := os.Rename(tmpPath, target); err != nil {
 		return false, err
 	}
+	destination.changed(filepath.Dir(target), filepath.Base(target), filepath.Base(tmpPath))
 	return true, syncDir(filepath.Dir(target))
 }
 
@@ -663,8 +665,9 @@ type restoreDirectory struct {
 }
 
 type directoryListing struct {
-	info  os.FileInfo
-	names map[string]bool
+	complete bool
+	info     os.FileInfo
+	names    map[string]bool
 }
 
 func newRestoreDirectory(root string) *restoreDirectory {
@@ -672,6 +675,15 @@ func newRestoreDirectory(root string) *restoreDirectory {
 }
 
 func (d *restoreDirectory) checkName(parent, name string) error {
+	dir, err := os.Stat(parent)
+	if err != nil {
+		return err
+	}
+	listing, ok := d.names[parent]
+	if ok && (!os.SameFile(listing.info, dir) || !listing.info.ModTime().Equal(dir.ModTime())) {
+		delete(d.names, parent)
+		listing = directoryListing{}
+	}
 	path := filepath.Join(parent, name)
 	if _, err := os.Lstat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -679,17 +691,12 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 		}
 		return err
 	}
-	dir, err := os.Stat(parent)
-	if err != nil {
-		return err
-	}
-	listing, ok := d.names[parent]
-	if !ok || !os.SameFile(listing.info, dir) || !listing.info.ModTime().Equal(dir.ModTime()) {
+	if !listing.names[name] && !listing.complete {
 		entries, err := os.ReadDir(parent)
 		if err != nil {
 			return err
 		}
-		listing = directoryListing{info: dir, names: make(map[string]bool, len(entries))}
+		listing = directoryListing{info: dir, complete: true, names: make(map[string]bool, len(entries))}
 		for _, entry := range entries {
 			listing.names[entry.Name()] = true
 		}
@@ -699,6 +706,24 @@ func (d *restoreDirectory) checkName(parent, name string) error {
 		return fmt.Errorf("restore path aliases a different directory entry: %s", path)
 	}
 	return nil
+}
+
+// Account for a directory change made immediately after checking its names.
+// Keep exact names we created even in a directory we cannot enumerate.
+func (d *restoreDirectory) changed(parent, added, removed string) {
+	info, err := os.Stat(parent)
+	if err != nil {
+		delete(d.names, parent)
+		return
+	}
+	listing := d.names[parent]
+	if listing.names == nil {
+		listing.names = make(map[string]bool)
+	}
+	listing.info = info
+	delete(listing.names, removed)
+	listing.names[added] = true
+	d.names[parent] = listing
 }
 
 func (d *restoreDirectory) target(logical string) (string, error) {
@@ -713,7 +738,7 @@ func (d *restoreDirectory) target(logical string) (string, error) {
 	if root == "." {
 		return "", fmt.Errorf("restore root is required")
 	}
-	if err := ensureDirectory(root); err != nil {
+	if _, err := ensureDirectory(root); err != nil {
 		return "", err
 	}
 	parts := strings.Split(logical, "/")
@@ -722,10 +747,15 @@ func (d *restoreDirectory) target(logical string) (string, error) {
 		if err := d.checkName(parent, part); err != nil {
 			return "", err
 		}
-		parent = filepath.Join(parent, part)
-		if err := ensureDirectory(parent); err != nil {
+		child := filepath.Join(parent, part)
+		created, err := ensureDirectory(child)
+		if err != nil {
 			return "", err
 		}
+		if created {
+			d.changed(parent, part, "")
+		}
+		parent = child
 	}
 	name := parts[len(parts)-1]
 	if err := d.checkName(parent, name); err != nil {
@@ -753,18 +783,19 @@ func validateFileRoot(root string) error {
 	return nil
 }
 
-func ensureDirectory(dir string) error {
+func ensureDirectory(dir string) (bool, error) {
 	info, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
-		return os.Mkdir(dir, 0o700)
+		err := os.Mkdir(dir, 0o700)
+		return err == nil, err
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("restore path is not a directory: %s", dir)
+		return false, fmt.Errorf("restore path is not a directory: %s", dir)
 	}
-	return nil
+	return false, nil
 }
 
 func cleanFilePath(value string) (string, error) {
