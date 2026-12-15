@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse each encrypted backup shard once when multiple inputs share a logical path, including on hybrid backup refresh.
+
 - Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
 
 - Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.

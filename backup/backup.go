@@ -128,7 +128,9 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 	}
 	var created []string
 	recordCreated := func(rel string) { created = append(created, rel) }
+	claimed := make(map[string]bool, len(shards))
 	recordShard := func(entry ShardEntry) {
+		claimed[entry.Path] = true
 		if _, reused := old.Entry(entry.Path); !reused {
 			recordCreated(entry.Path)
 		}
@@ -168,7 +170,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		if err := ctx.Err(); err != nil {
 			return Manifest{}, err
 		}
-		entry, err := writeShard(ctx, cfg, old, shard.Table, shard.Path, plaintext, rows, reuseEncrypted)
+		entry, err := writeShard(ctx, cfg, old, shard.Table, shard.Path, plaintext, rows, reuseEncrypted, claimed)
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -193,7 +195,7 @@ func WriteSnapshotWithFiles(ctx context.Context, cfg Config, shards []Shard, fil
 		if err != nil {
 			return Manifest{}, fmt.Errorf("encode backup file index: %w", err)
 		}
-		entry, err := writeShard(ctx, cfg, old, fileIndexTable, fileIndexPath, plaintext, rows, reuseEncrypted)
+		entry, err := writeShard(ctx, cfg, old, fileIndexTable, fileIndexPath, plaintext, rows, reuseEncrypted, claimed)
 		if err != nil {
 			return Manifest{}, err
 		}
@@ -260,10 +262,10 @@ func WriteShard(cfg Config, old Manifest, table, rel string, plaintext []byte, r
 	if err := validateArchiveRoot(cfg); err != nil {
 		return ShardEntry{}, err
 	}
-	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted)
+	return writeShard(context.Background(), cfg, old, table, rel, plaintext, rows, reuseEncrypted, nil)
 }
 
-func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool) (ShardEntry, error) {
+func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string, plaintext []byte, rows int, reuseEncrypted bool, claimed map[string]bool) (ShardEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return ShardEntry{}, err
 	}
@@ -278,8 +280,8 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	if err != nil {
 		return ShardEntry{}, err
 	}
-	oldEntry, hasOldEntry := old.logicalEntry(table, rel)
-	if reuseEncrypted && hasOldEntry && oldEntry.SHA256 == hash {
+	oldEntry, hasOldEntry := old.logicalEntry(table, rel, hash, claimed)
+	if reuseEncrypted && hasOldEntry {
 		target, err := ResolveShardPath(cfg.Repo, oldEntry.Path)
 		if err != nil {
 			return ShardEntry{}, err
@@ -322,13 +324,17 @@ func writeShard(ctx context.Context, cfg Config, old Manifest, table, rel string
 	return ShardEntry{Table: table, Path: targetRel, Rows: rows, SHA256: hash, Bytes: int64(len(encrypted))}, nil
 }
 
-func (m Manifest) logicalEntry(table, rel string) (ShardEntry, bool) {
-	if entry, ok := m.Entry(rel); ok {
+func (m Manifest) logicalEntry(table, rel, hash string, claimed map[string]bool) (ShardEntry, bool) {
+	if entry, ok := m.Entry(rel); ok && entry.SHA256 == hash && !claimed[entry.Path] {
 		return entry, true
 	}
+	legacy := versionedShardPath(rel, hash)
+	prefix := strings.TrimSuffix(legacy, ".age") + "-"
 	for _, entry := range m.Shards {
-		legacy := versionedShardPath(rel, entry.SHA256)
-		suffix, generated := strings.CutPrefix(entry.Path, strings.TrimSuffix(legacy, ".age")+"-")
+		if entry.SHA256 != hash || claimed[entry.Path] {
+			continue
+		}
+		suffix, generated := strings.CutPrefix(entry.Path, prefix)
 		generation := strings.TrimSuffix(suffix, ".age")
 		_, hexErr := hex.DecodeString(generation)
 		if entry.Table == table && (entry.Path == legacy ||
