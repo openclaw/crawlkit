@@ -235,3 +235,32 @@ func TestLegacyIdentityDirectoryAllowsCreation(t *testing.T) {
 		t.Fatal("created a different recipient")
 	}
 }
+
+func TestBoundIdentityParentSurvivesWorkingDirectoryAliasChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX logical working directory")
+	}
+	root := t.TempDir()
+	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
+	profileOK(t, os.Mkdir(first, 0o700))
+	profileOK(t, os.Mkdir(second, 0o700))
+	link := filepath.Join(root, "current")
+	profileOK(t, os.Symlink(first, link))
+	t.Chdir(link)
+	t.Setenv("PWD", link)
+	parent, err := bindIdentityParent("keys")
+	profileOK(t, err)
+	profileOK(t, os.Remove(link))
+	profileOK(t, os.Symlink(second, link))
+	profileOK(t, os.Mkdir(parent, 0o700))
+	created, err := os.Stat("keys")
+	profileOK(t, err)
+	expected, err := os.Stat(filepath.Join(first, "keys"))
+	profileOK(t, err)
+	if !os.SameFile(created, expected) {
+		t.Fatal("relative identity parent moved with PWD")
+	}
+	if _, err := os.Stat(filepath.Join(second, "keys")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected replacement directory: %v", err)
+	}
+}

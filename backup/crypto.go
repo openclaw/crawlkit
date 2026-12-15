@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -80,6 +81,18 @@ func EnsureIdentity(path string) (string, error) {
 	return publishIdentity(path, identity.String(), identity.Recipient().String(), CryptoProfileClassic)
 }
 
+func bindIdentityParent(parent string) (string, error) {
+	if filepath.Separator != '/' || filepath.IsAbs(parent) {
+		return parent, nil
+	}
+	// A symlink named by PWD may change without changing the process cwd.
+	cwd, err := syscall.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(cwd, "/") + "/" + parent, nil
+}
+
 func prepareIdentityTarget(path string) (string, error) {
 	parent, leaf := filepath.Split(path)
 	if leaf == "" || leaf == "." || leaf == ".." {
@@ -88,14 +101,9 @@ func prepareIdentityTarget(path string) (string, error) {
 	if filepath.Separator != '/' || parent == "" {
 		parent = filepath.Dir(path)
 	}
-	if filepath.Separator == '/' && !filepath.IsAbs(parent) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		// PWD may name a symlink to the current directory. Keep ".." literal
-		// until EvalSymlinks has resolved that symlink.
-		parent = strings.TrimRight(cwd, "/") + "/" + parent
+	parent, err := bindIdentityParent(parent)
+	if err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", err
@@ -111,7 +119,7 @@ func prepareIdentityTarget(path string) (string, error) {
 			return "", err
 		}
 	}
-	parent, err := filepath.Abs(parent)
+	parent, err = filepath.Abs(parent)
 	if err != nil {
 		return "", err
 	}
