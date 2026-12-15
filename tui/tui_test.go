@@ -340,6 +340,30 @@ func TestViewRespectsShortTerminalHeight(t *testing.T) {
 	}
 }
 
+func TestResizeKeepsStatusAndControlsVisible(t *testing.T) {
+	m := newModel(Options{Title: "archive", Items: []Item{{Title: "fixture"}}})
+	m.status = "saved selection"
+	for _, width := range []int{60, 99, 100, 140} {
+		for _, height := range []int{1, 2, 3, 4, 8, 12, 18, 30} {
+			updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			m = updated.(model)
+			lines := strings.Split(stripANSI(m.View()), "\n")
+			if len(lines) != height || !strings.Contains(lines[0], "archive") {
+				t.Fatalf("%dx%d: unexpected header or height", width, height)
+			}
+			if height >= 2 {
+				statusY := max(1, height-2)
+				if !strings.Contains(lines[statusY], m.status) {
+					t.Fatalf("%dx%d: status missing on line %d: %q", width, height, statusY, lines[statusY])
+				}
+			}
+			if height >= 3 && !strings.Contains(lines[height-1], "Tab") {
+				t.Fatalf("%dx%d: controls missing from last line: %q", width, height, lines[height-1])
+			}
+		}
+	}
+}
+
 func TestCompactWidthKeepsUsefulColumns(t *testing.T) {
 	group := itemGroup{Kind: "channel", Count: 18, Latest: "2026-05-02T12:00:00Z", Title: "github-secure-session-4"}
 	for _, width := range []int{38, 46, 56, 100} {

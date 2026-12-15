@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the archive browser status and keyboard controls visible when the terminal gets shorter.
+
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
 - Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.
 - Publish complete release-cache records by rename under the selected cache directory. Preserve literal POSIX directory spelling, skip ambiguous trailing spaces or dots in Windows directory components, and leave existing readers on their previous record.
