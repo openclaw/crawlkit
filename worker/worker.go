@@ -388,7 +388,7 @@ func (r *Runner[P, R]) fail(ctx context.Context, jobs []Job[P], cause error) {
 		}
 		now := time.Now().UTC()
 		at := now.Add(delay)
-		permanent := failure.Permanent || (!failure.Pause && job.Attempts+1 >= r.opts.MaxAttempts)
+		permanent := failure.Permanent || (!failure.Pause && job.Attempts >= r.opts.MaxAttempts-1)
 		if failure.Pause {
 			r.mu.Lock()
 			if at.After(r.status.RetryAt) {

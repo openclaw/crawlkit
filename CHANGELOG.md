@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep exhausted worker claims terminal when the persisted attempt count reaches the largest supported integer.
+
 - Preserve queue context values while releasing worker claims after persistence failures or cancellation. A cancellation during release shares the cleanup deadline with the remaining claims.
 
 - Retry a typed-nil worker failure as an unclassified handler error and preserve non-nil classifications in joined errors.
