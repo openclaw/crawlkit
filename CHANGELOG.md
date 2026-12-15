@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
+
 - Preserve transport and cancellation errors encountered while verifying the end of a preservation chunk.
 
 - Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.

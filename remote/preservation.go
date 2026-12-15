@@ -165,7 +165,7 @@ func planPreservationFile(ctx context.Context, source PreservationSource, chunkS
 	if !validPreservationPath(source.Name) {
 		return result, errors.New("invalid preservation source name")
 	}
-	f, err := os.Open(source.Path)
+	f, err := os.OpenFile(source.Path, os.O_RDONLY|preservationReadFlags, 0)
 	if err != nil {
 		return result, err
 	}
@@ -284,7 +284,10 @@ func (c *Client) uploadPreservation(ctx context.Context, m PreservationManifest,
 }
 
 func (c *Client) uploadPreservationFile(ctx context.Context, m PreservationManifest, file PreservationFile, source PreservationSource, resume bool) error {
-	f, err := os.Open(source.Path)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(source.Path, os.O_RDONLY|preservationReadFlags, 0)
 	if err != nil {
 		return err
 	}
