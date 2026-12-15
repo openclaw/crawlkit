@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Read snapshot manifests and shards from the selected POSIX pack directory when a symlink precedes a parent component.
+- Use the selected POSIX pack directory for snapshot manifests, shards and the persistent writer lock when a symlink precedes a parent component.
 
 - Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
 

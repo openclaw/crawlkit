@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 func exportSnapshot(ctx context.Context, opts ExportOptions) (result Manifest, resultErr error) {
@@ -44,7 +45,7 @@ func exportSnapshot(ctx context.Context, opts ExportOptions) (result Manifest, r
 	if err := os.MkdirAll(opts.RootDir, 0o755); err != nil {
 		return Manifest{}, err
 	}
-	lock, err := filelock.Acquire(filepath.Join(opts.RootDir, ".crawlkit-snapshot.lock"))
+	lock, err := filelock.Acquire(pathjoin.Under(opts.RootDir, ".crawlkit-snapshot.lock"))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("lock snapshot writer: %w", err)
 	}
