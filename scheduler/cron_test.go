@@ -52,9 +52,6 @@ func TestPlanInstallCronLiteralPaths(t *testing.T) {
 			if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Mkdir(paths.LogDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
 			if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
 				t.Fatalf("run cron command: %v: %s", err, out)
 			}

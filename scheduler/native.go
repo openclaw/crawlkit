@@ -121,7 +121,8 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 				return InstallPlan{}, fmt.Errorf("cron paths must not contain newlines")
 			}
 		}
-		command := fmt.Sprintf("%s >> %s 2>&1 # crawlctl", shellQuoteArgs(args), shellQuote(logPath))
+		command := fmt.Sprintf("mkdir -p -- %s && %s >> %s 2>&1 # crawlctl",
+			shellQuote(filepath.Dir(logPath)), shellQuoteArgs(args), shellQuote(logPath))
 		// Every percent is inside a shell-quoted path. Close that quote before
 		// escaping for cron so preceding path backslashes cannot consume the escape.
 		command = strings.ReplaceAll(command, "%", "'\\%'")
