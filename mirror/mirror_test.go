@@ -733,7 +733,7 @@ func TestSyncForWriteReturnsPostFetchLookupErrors(t *testing.T) {
 	}
 	local.Git = filepath.Join(dir, "git-wrapper")
 	script := `#!/bin/sh
-if [ "$1" = rev-parse ]; then
+if [ "$1" = show-ref ]; then
 	for arg do
 		if [ "$arg" = refs/remotes/origin/main ]; then
 			if [ -n "$REF_LOOKUP_STARTED" ]; then
@@ -779,6 +779,7 @@ exec git "$@"
 	}
 	local.Git = "git"
 	local.Branch = "unpublished"
+	t.Setenv("GIT_TRACE", "1")
 	if err := SyncForWrite(ctx, local); err != nil {
 		t.Fatalf("genuinely absent remote branch: %v", err)
 	}
@@ -786,6 +787,56 @@ exec git "$@"
 		if got, err := ResolveCommit(ctx, local, ref); err != nil || got != want {
 			t.Errorf("%s = %s, %v; want %s", ref, got, err, want)
 		}
+	}
+}
+
+func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
+	ctx := t.Context()
+	opts := normalize(Options{RepoPath: t.TempDir(), Branch: "main"})
+	if err := EnsureRepo(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	writeTestCommit(t, ctx, opts, "one", "one", "first")
+	if err := run(ctx, opts.RepoPath, opts.Git, "pack-refs", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(opts.RepoPath, ".git", "refs", "heads", "broken")
+	if err := os.WriteFile(broken, []byte("invalid ref\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := filepath.Join(opts.RepoPath, ".git", "refs", "heads", "restricted")
+	if err := os.WriteFile(unreadable, []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+	_, readErr := os.ReadFile(unreadable)
+	t.Setenv("GIT_TRACE", "1")
+	for name, probe := range map[string]func(context.Context, Options, string) (bool, error){
+		"git": refExists, "legacy": legacyRefExists,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if os.IsPermission(readErr) {
+				if got, err := probe(ctx, opts, "refs/heads/restricted"); got || err == nil {
+					t.Errorf("unreadable ref = %v, %v", got, err)
+				}
+			}
+			for _, tc := range []struct {
+				ref           string
+				want, wantErr bool
+			}{
+				{"refs/heads/main", true, false},
+				{"refs/heads/missing", false, false},
+				{"refs/heads/broken", false, true},
+			} {
+				got, err := probe(ctx, opts, tc.ref)
+				if got != tc.want || (err != nil) != tc.wantErr {
+					t.Errorf("%s = %v, %v", tc.ref, got, err)
+				}
+			}
+		})
 	}
 }
 
