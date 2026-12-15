@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
+
 - Reject mapped sync-state fields that refer to the same SQLite column before storing a cursor.
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
 - Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.

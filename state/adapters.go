@@ -126,7 +126,7 @@ func (s *ScopedStore) Get(ctx context.Context, scope string) (ScopedRecord, bool
 	var rec ScopedRecord
 	var updatedAt string
 	m := s.mapping
-	query := fmt.Sprintf("select %s, %s, %s from %s where %s = ?", quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), quote(m.Table), quote(m.Scope))
+	query := fmt.Sprintf("select st.%s, st.%s, st.%s from %s as st where st.%s = ?", quote(m.Scope), quote(m.Cursor), quote(m.UpdatedAt), quote(m.Table), quote(m.Scope))
 	err := s.db.QueryRowContext(ctx, query, scope).Scan(&rec.Scope, &rec.Cursor, &updatedAt)
 	if err == sql.ErrNoRows {
 		return ScopedRecord{}, false, nil
@@ -190,7 +190,7 @@ func (s *CursorStore) Get(ctx context.Context, source, entityType, entityID stri
 	var rec CursorRecord
 	var syncedAt string
 	m := s.mapping
-	query := fmt.Sprintf("select %s, %s, %s, %s, %s from %s where %s = ? and %s = ? and %s = ?", quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID))
+	query := fmt.Sprintf("select st.%s, st.%s, st.%s, st.%s, st.%s from %s as st where st.%s = ? and st.%s = ? and st.%s = ?", quote(m.Source), quote(m.EntityType), quote(m.EntityID), quote(m.Cursor), quote(m.SyncedAt), quote(m.Table), quote(m.Source), quote(m.EntityType), quote(m.EntityID))
 	err := s.db.QueryRowContext(ctx, query, source, entityType, entityID).Scan(&rec.Source, &rec.EntityType, &rec.EntityID, &rec.Cursor, &syncedAt)
 	if err == sql.ErrNoRows {
 		return CursorRecord{}, false, nil
