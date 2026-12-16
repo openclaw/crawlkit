@@ -3,6 +3,8 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
 )
@@ -685,6 +688,31 @@ func TestManifestRejectsLossyText(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
 		t.Fatal("failed writes replaced the previous manifest")
+	}
+}
+
+func TestWriteManifestPreservesPublicationOnTimestampError(t *testing.T) {
+	repo := t.TempDir()
+	m := Manifest{Format: FormatVersion, Counts: map[string]int{"old": 1}}
+	if err := WriteManifest(repo, m); err != nil {
+		t.Fatal(err)
+	}
+	before := publishedFiles(t, repo)
+	m.Exported = time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	err := WriteManifest(repo, m)
+	var marshalErr *json.MarshalerError
+	if !errors.As(err, &marshalErr) || errors.Unwrap(marshalErr) == nil {
+		t.Fatalf("expected the timestamp marshaling error and its cause, got %v", err)
+	}
+	if !reflect.DeepEqual(publishedFiles(t, repo), before) {
+		t.Fatal("timestamp error changed the published archive")
+	}
+	m.Recipients = []string{"bad\xff"}
+	if err := WriteManifest(repo, m); err == nil || err.Error() != "backup manifest text must be valid UTF-8" {
+		t.Fatalf("expected invalid text to take precedence over the timestamp error, got %v", err)
+	}
+	if !reflect.DeepEqual(publishedFiles(t, repo), before) {
+		t.Fatal("invalid manifest text changed the published archive")
 	}
 }
 
