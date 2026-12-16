@@ -52,10 +52,6 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)
 	}
-	directory, err := pathjoin.ResolveDir(opts.CacheDir)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("resolve cache directory: %w", err)
-	}
 	createdAt := now().UTC()
 	name := opts.Name
 	if name == "" {
@@ -64,13 +60,14 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return Snapshot{}, fmt.Errorf("snapshot name must be a file name: %q", name)
 	}
-	target := filepath.Join(directory, createdAt.Format("20060102T150405Z")+"-"+name)
+	leaf := createdAt.Format("20060102T150405Z") + "-" + name
+	target := pathjoin.Under(opts.CacheDir, leaf)
 	src, err := os.Open(opts.SourcePath)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("open source: %w", err)
 	}
 	defer src.Close()
-	tmp, err := os.CreateTemp(directory, ".capture-")
+	tmp, err := os.CreateTemp(opts.CacheDir, ".capture-")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create snapshot: %w", err)
 	}
@@ -95,5 +92,30 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
 	}
+	target = pathjoin.Under(reportedCaptureDir(opts.CacheDir, []string{leaf}), leaf)
 	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
+}
+
+// Preserve the historical spelling when it reaches every published entry
+// through the selected directory. A neighboring link can read the same bytes
+// but unlink a different entry, and a deep alias may only fit without cleaning.
+func reportedCaptureDir(dir string, names []string) string {
+	if !pathjoin.HasPOSIXParent(dir) {
+		return dir
+	}
+	clean := filepath.Clean(dir)
+	selected, err := os.Stat(dir)
+	if err != nil {
+		return dir
+	}
+	candidate, err := os.Stat(clean)
+	if err != nil || !os.SameFile(selected, candidate) {
+		return dir
+	}
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(clean, name)); err != nil {
+			return dir
+		}
+	}
+	return clean
 }

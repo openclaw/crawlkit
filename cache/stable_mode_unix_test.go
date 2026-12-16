@@ -25,6 +25,12 @@ func TestStableCopyRetainsOwnerAccess(t *testing.T) {
 	if err := os.WriteFile(src, []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	base := t.TempDir()
+	t.Chdir(base)
+	if err := os.Mkdir("copies", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
 	previous := unix.Umask(0o777)
 	defer unix.Umask(previous)
 	dir, paths, cleanup, err := CopyStableFiles(t.Context(), []string{src}, StableOptions{TempDir: parent})
@@ -44,6 +50,23 @@ func TestStableCopyRetainsOwnerAccess(t *testing.T) {
 			t.Errorf("mode %o, want %o for %s", got, want, filepath.Base(path))
 		}
 	}
+	relative, copied, release, err := CopyStableFiles(t.Context(), []string{src}, StableOptions{TempDir: "copies"})
+	defer release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(other)
+	if len(copied) != 1 {
+		t.Fatalf("got %d relative-parent copies, want one", len(copied))
+	}
+	if contents, readErr := os.ReadFile(copied[0]); readErr != nil || string(contents) != "fixture" {
+		t.Fatalf("read relative-parent copy after chdir: %q, %v", contents, readErr)
+	}
+	release()
+	if _, err := os.Stat(relative); !os.IsNotExist(err) {
+		t.Fatalf("released directory still present: %v", err)
+	}
+	assertEmptyDir(t, filepath.Join(base, "copies"))
 	data, err := os.ReadFile(paths[0])
 	if err != nil || string(data) != "fixture" {
 		t.Fatalf("reopen stable copy: data %q, err %v", data, err)

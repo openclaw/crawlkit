@@ -2,6 +2,9 @@ package cache
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -71,5 +74,65 @@ func TestStableCopyReadBudget(t *testing.T) {
 				t.Fatalf("copied %q (%d bytes), %d unread, error %v; want %q", dst.String(), n, src.Len(), err, tc.want)
 			}
 		})
+	}
+}
+
+type sizedInfo struct {
+	fs.FileInfo
+	size int64
+}
+
+func (s sizedInfo) Size() int64 { return s.size }
+
+func TestStableBudgetsAcrossFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name      string
+		sizes     []int64
+		limit     int64
+		wantTotal string
+	}{
+		{"at limit", []int64{math.MaxInt64 - 1, 1}, math.MaxInt64, ""},
+		{"past signed limit", []int64{math.MaxInt64, 1}, math.MaxInt64, "9223372036854775808"},
+		{"past unsigned limit", []int64{math.MaxInt64, math.MaxInt64, 2}, 1, "18446744073709551616"},
+		{"unlimited", []int64{math.MaxInt64, math.MaxInt64, math.MaxInt64}, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var files []*stableSource
+			for _, size := range tc.sizes {
+				files = append(files, &stableSource{before: sizedInfo{size: size}})
+			}
+			err := checkStableBudgets(files, dir, StableOptions{MaxBytes: tc.limit})
+			if tc.wantTotal == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := fmt.Sprintf("source files are %s bytes, exceed limit %d", tc.wantTotal, tc.limit)
+			if err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestStableSpaceIncludesOverflowingHeadroom(t *testing.T) {
+	dir := t.TempDir()
+	_, measured, err := freeBytes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []*stableSource{{before: sizedInfo{size: math.MaxInt64}}, {before: sizedInfo{size: math.MaxInt64}}}
+	err = checkStableBudgets(files, dir, StableOptions{CheckFreeSpace: true, FreeSpaceHeadroom: 2})
+	if !measured {
+		if err != nil {
+			t.Fatalf("unmeasured space: %v", err)
+		}
+		return
+	}
+	var space *InsufficientSpaceError
+	if !errors.As(err, &space) || space.Need != math.MaxUint64 || space.Dir != dir || !strings.Contains(err.Error(), "18446744073709551616") {
+		t.Fatalf("unexpected space error: %v", err)
 	}
 }

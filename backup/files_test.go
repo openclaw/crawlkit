@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/openclaw/crawlkit/mirror"
@@ -622,7 +624,11 @@ func TestRestoreReportsFilesPublishedBeforeFailure(t *testing.T) {
 			if mode == "local" {
 				count, err = RestoreFiles(ctx, cfg, manifest, target)
 			} else {
-				count, _, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+				var commit string
+				count, commit, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+				if commit != "" {
+					t.Errorf("partial restore returned commit %q, want empty", commit)
+				}
 			}
 			if err == nil || count != 1 {
 				t.Errorf("partial restore = %d, %v; want one published file and an error", count, err)
@@ -822,6 +828,53 @@ func checkRestoreWithoutListing(t *testing.T, root string) {
 	}
 }
 
+func longAttachmentName(t *testing.T, target string) string {
+	t.Helper()
+	for n := 255; n > 0; n-- {
+		name := strings.Repeat("a", n)
+		path := filepath.Join(target, name)
+		err := os.WriteFile(path, nil, 0o600)
+		if err == nil {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			return name
+		}
+		// ERROR_FILENAME_EXCED_RANGE is the native Win32 length error.
+		if errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(206))) {
+			continue
+		}
+		t.Fatal(err)
+	}
+	t.Fatal("volume did not accept a one-byte attachment name")
+	return ""
+}
+
+func TestRestoreReplacesLongAttachmentName(t *testing.T) {
+	target := t.TempDir()
+	name := longAttachmentName(t, target)
+	dest := filepath.Join(target, name)
+	if err := os.WriteFile(dest, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := publicationConfig(t)
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := RestoreFiles(t.Context(), cfg, m, target); err != nil || n != 1 {
+		t.Fatalf("restore = %d, %v", n, err)
+	}
+	b, err := os.ReadFile(dest)
+	if err != nil || string(b) != "replacement" {
+		t.Fatalf("restored file = %q, %v", b, err)
+	}
+}
+
 func TestPruneUsesResolvedManifestAndAttachmentNames(t *testing.T) {
 	root := t.TempDir()
 	files := filepath.Join(root, "data", "Files")
@@ -879,31 +932,6 @@ func TestPruneKeepsCiphertextReadThroughLinks(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(data, "directory.age", "selected.age")); err != nil || string(got) != "content" {
 		t.Fatalf("retained ciphertext: %q, %v", got, err)
-	}
-}
-
-func TestRestoreReplacesLongAttachmentName(t *testing.T) {
-	target := t.TempDir()
-	name := strings.Repeat("x", 255)
-	dest := filepath.Join(target, name)
-	if err := os.WriteFile(dest, []byte("previous"), 0o600); err != nil {
-		t.Skipf("volume does not support the destination name: %v", err)
-	}
-	cfg := publicationConfig(t)
-	source := filepath.Join(t.TempDir(), "source")
-	if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := RestoreFiles(t.Context(), cfg, m, target); err != nil || n != 1 {
-		t.Fatalf("restore = %d, %v", n, err)
-	}
-	b, err := os.ReadFile(dest)
-	if err != nil || string(b) != "replacement" {
-		t.Fatalf("restored file = %q, %v", b, err)
 	}
 }
 
@@ -1006,6 +1034,54 @@ func TestPruneKeepsPublishedAttachmentStorageLinks(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dest, "picture")); err != nil || string(b) != "retained" {
 		t.Fatalf("restored attachment = %q, %v", b, err)
+	}
+}
+
+func TestRestoreKeepsLongAttachmentSpellingsDistinct(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		cfg := profileConfig(t, profile)
+		source := filepath.Join(t.TempDir(), "source")
+		if err := os.WriteFile(source, []byte("replacement"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		name := longAttachmentName(t, t.TempDir())
+		m, err := WriteSnapshotWithFiles(t.Context(), cfg, nil, []File{{Path: name, Source: source}}, Manifest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stored := range []string{name, strings.ToUpper(name)} {
+			target := t.TempDir()
+			previous := filepath.Join(target, stored)
+			if err := os.WriteFile(previous, []byte("previous"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			requested := filepath.Join(target, name)
+			_, err := os.Stat(requested)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			alias := stored != name && err == nil
+			count, err := RestoreFiles(t.Context(), cfg, m, target)
+			if alias {
+				if count != 0 || err == nil {
+					t.Fatalf("profile %q published through a long-name alias: %d, %v", profile, count, err)
+				}
+			} else if count != 1 || err != nil {
+				t.Fatalf("profile %q long-name restore: %d, %v", profile, count, err)
+			}
+			want := "previous"
+			if stored == name {
+				want = "replacement"
+			}
+			if got, err := os.ReadFile(previous); err != nil || string(got) != want {
+				t.Fatalf("profile %q stored name contains %q, %v; want %q", profile, got, err, want)
+			}
+			if !alias {
+				if got, err := os.ReadFile(requested); err != nil || string(got) != "replacement" {
+					t.Fatalf("profile %q requested name contains %q, %v", profile, got, err)
+				}
+			}
+		}
 	}
 }
 

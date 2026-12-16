@@ -3,6 +3,8 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
 )
@@ -486,6 +489,53 @@ func TestRefreshPrefersSameTableOverLegacyRename(t *testing.T) {
 	}
 }
 
+func TestRefreshReassignsLegacyCiphertextAfterTableChange(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		t.Run(string(profile), func(t *testing.T) {
+			cfg := profileConfig(t, profile)
+			record := Shard{Table: "a", Path: "data/items.age", Rows: []int{7}}
+			prior, err := WriteSnapshot(t.Context(), cfg, []Shard{record, record}, Manifest{})
+			profileOK(t, err)
+			if len(prior.Shards) != 2 || prior.Shards[0].Path == prior.Shards[1].Path {
+				t.Fatal("expected two distinct ciphertexts")
+			}
+			// A legacy archive can contain a literal path alongside a generated one.
+			profileOK(t, os.Rename(filepath.Join(cfg.Repo, prior.Shards[0].Path), filepath.Join(cfg.Repo, record.Path)))
+			prior.Shards[0].Path = record.Path
+			generated := prior.Shards[1].Path
+			sort.Slice(prior.Shards, func(i, j int) bool { return prior.Shards[i].Path < prior.Shards[j].Path })
+			profileOK(t, writeManifest(t.Context(), cfg.Repo, prior))
+			before := publishedFiles(t, cfg.Repo)
+			delete(before, "manifest.json")
+
+			renamed := record
+			renamed.Table = "b"
+			next, err := WriteSnapshot(t.Context(), cfg, []Shard{record, renamed}, prior)
+			profileOK(t, err)
+			want := map[string]string{"a": generated, "b": record.Path}
+			for _, entry := range next.Shards {
+				if want[entry.Table] != entry.Path {
+					t.Fatalf("table %q uses %q, want %q", entry.Table, entry.Path, want[entry.Table])
+				}
+				delete(want, entry.Table)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing assignments: %v", want)
+			}
+			after := publishedFiles(t, cfg.Repo)
+			delete(after, "manifest.json")
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("refresh replaced reusable ciphertext")
+			}
+			rows, err := ReadSnapshot(cfg, next)
+			profileOK(t, err)
+			if len(rows) != 2 || string(rows[0].Plaintext) != "7\n" || string(rows[1].Plaintext) != "7\n" {
+				t.Fatal("refreshed rows did not reopen")
+			}
+		})
+	}
+}
+
 func TestRepairChecksEachDamagedDuplicateOnce(t *testing.T) {
 	cfg := publicationConfig(t)
 	shard := Shard{Table: "messages", Path: "data/shared.age", Rows: []int{7}}
@@ -535,6 +585,160 @@ func TestRefreshReordersOverlappingLogicalAndPhysicalPaths(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRefreshPreservesDirectoriesInPlaceOfCiphertext(t *testing.T) {
+	for _, nonempty := range []bool{false, true} {
+		name := "empty"
+		if nonempty {
+			name = "nonempty"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := publicationConfig(t)
+			input := []Shard{{Table: "items", Path: "data/items.age", Rows: []int{7}}}
+			before, err := WriteSnapshot(t.Context(), cfg, input, Manifest{})
+			profileOK(t, err)
+			path := filepath.Join(cfg.Repo, before.Shards[0].Path)
+			profileOK(t, os.Remove(path))
+			profileOK(t, os.Mkdir(path, 0o700))
+			if nonempty {
+				profileOK(t, os.WriteFile(filepath.Join(path, "keep"), []byte("keep"), 0o600))
+			}
+			original, err := os.Stat(path)
+			profileOK(t, err)
+
+			next, err := WriteSnapshot(t.Context(), cfg, input, before)
+			profileOK(t, err)
+			persisted, err := ReadManifest(cfg.Repo)
+			profileOK(t, err)
+			if !next.Exported.Equal(persisted.Exported) || !reflect.DeepEqual(next.Shards, persisted.Shards) || len(next.Shards) != 1 || next.Shards[0].Path == before.Shards[0].Path {
+				t.Fatal("repair did not publish a fresh record")
+			}
+			rows, err := ReadSnapshot(cfg, persisted)
+			profileOK(t, err)
+			if len(rows) != 1 || string(rows[0].Plaintext) != "7\n" {
+				t.Fatal("repaired record did not reopen")
+			}
+			kept, err := os.Stat(path)
+			profileOK(t, err)
+			if !kept.IsDir() || !os.SameFile(kept, original) {
+				t.Fatal("cleanup replaced the pre-existing directory")
+			}
+			if nonempty {
+				body, err := os.ReadFile(filepath.Join(path, "keep"))
+				profileOK(t, err)
+				if string(body) != "keep" {
+					t.Fatal("cleanup changed unrelated directory contents")
+				}
+			}
+		})
+	}
+}
+
+func TestCleanupLeavesDirectoriesAtObsoleteObjectNames(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data")
+	old := filepath.Join(dir, "obsolete.age")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "backing"), []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("obsolete.age/../backing", filepath.Join(dir, "live.age")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	prior := Manifest{Shards: []ShardEntry{{Path: "data/obsolete.age"}}}
+	for _, next := range []Manifest{{Shards: []ShardEntry{{Path: "data/live.age"}}}, {}} {
+		if err := removePreviousBackupFiles(t.Context(), root, prior, next); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "live.age")); err != nil || string(b) != "content" {
+			t.Fatalf("read after cleanup: %q, %v", b, err)
+		}
+	}
+}
+
+func TestManifestRejectsLossyText(t *testing.T) {
+	cfg := publicationConfig(t)
+	good := Manifest{Format: FormatVersion, Encrypted: true, Counts: map[string]int{"valid": 1, "�": 3}}
+	if err := WriteManifest(cfg.Repo, good); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := ReadManifest(cfg.Repo); err != nil || !reflect.DeepEqual(m.Counts, good.Counts) {
+		t.Fatalf("valid replacement character did not round-trip: %+v, %v", m.Counts, err)
+	}
+	before := publishedFiles(t, cfg.Repo)
+	bad := string([]byte{0xff})
+	cases := map[string]func(*Manifest){
+		"recipient":  func(m *Manifest) { m.Recipients = []string{bad} },
+		"count key":  func(m *Manifest) { m.Counts = map[string]int{bad: 1, "�": 2} },
+		"table":      func(m *Manifest) { m.Shards = []ShardEntry{{Table: bad}} },
+		"shard path": func(m *Manifest) { m.Shards = []ShardEntry{{Path: "data/" + bad + ".age"}} },
+		"digest":     func(m *Manifest) { m.Shards = []ShardEntry{{SHA256: bad}} },
+		"file path":  func(m *Manifest) { m.Files = []FileEntry{{Shard: "data/" + bad + ".age"}} },
+	}
+	for label, mutate := range cases {
+		m := good
+		mutate(&m)
+		if err := WriteManifest(cfg.Repo, m); err == nil {
+			t.Errorf("published an unrepresentable %s", label)
+		}
+	}
+	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
+		t.Fatal("failed writes replaced the previous manifest")
+	}
+}
+
+func TestWriteManifestPreservesPublicationOnTimestampError(t *testing.T) {
+	repo := t.TempDir()
+	m := Manifest{Format: FormatVersion, Counts: map[string]int{"old": 1}}
+	if err := WriteManifest(repo, m); err != nil {
+		t.Fatal(err)
+	}
+	before := publishedFiles(t, repo)
+	m.Exported = time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	err := WriteManifest(repo, m)
+	var marshalErr *json.MarshalerError
+	if !errors.As(err, &marshalErr) || errors.Unwrap(marshalErr) == nil {
+		t.Fatalf("expected the timestamp marshaling error and its cause, got %v", err)
+	}
+	if !reflect.DeepEqual(publishedFiles(t, repo), before) {
+		t.Fatal("timestamp error changed the published archive")
+	}
+	m.Recipients = []string{"bad\xff"}
+	if err := WriteManifest(repo, m); err == nil || err.Error() != "backup manifest text must be valid UTF-8" {
+		t.Fatalf("expected invalid text to take precedence over the timestamp error, got %v", err)
+	}
+	if !reflect.DeepEqual(publishedFiles(t, repo), before) {
+		t.Fatal("invalid manifest text changed the published archive")
+	}
+}
+
+func TestRecordWriterRejectsLossyNames(t *testing.T) {
+	cfg := publicationConfig(t)
+	shard := Shard{Table: "t", Path: "data/t.age", Rows: []string{"one"}}
+	first, err := WriteSnapshot(t.Context(), cfg, []Shard{shard}, Manifest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := publishedFiles(t, cfg.Repo)
+	bad := string([]byte{0xff})
+	for _, update := range []func(*Shard){
+		func(s *Shard) { s.Table = bad }, func(s *Shard) { s.CountKey = bad }, func(s *Shard) { s.Path = "data/" + bad + ".age" },
+	} {
+		next := shard
+		update(&next)
+		if _, err := WriteSnapshot(t.Context(), cfg, []Shard{next}, first); err == nil {
+			t.Errorf("published a lossy shard descriptor")
+		}
+	}
+	if _, err := WriteShard(cfg, Manifest{}, bad, shard.Path, []byte("body"), 1, false); err == nil {
+		t.Error("standalone writer accepted an unrepresentable table")
+	}
+	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
+		t.Fatal("failed writes changed the previous archive")
 	}
 }
 
@@ -662,87 +866,6 @@ func TestReuseClaimsEachDirectoryEntryOnce(t *testing.T) {
 				t.Fatalf("read returned %d rows: %v", len(rows), err)
 			}
 		})
-	}
-}
-
-func TestCleanupLeavesDirectoriesAtObsoleteObjectNames(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "data")
-	old := filepath.Join(dir, "obsolete.age")
-	if err := os.MkdirAll(old, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "backing"), []byte("content"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("obsolete.age/../backing", filepath.Join(dir, "live.age")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	prior := Manifest{Shards: []ShardEntry{{Path: "data/obsolete.age"}}}
-	for _, next := range []Manifest{{Shards: []ShardEntry{{Path: "data/live.age"}}}, {}} {
-		if err := removePreviousBackupFiles(t.Context(), root, prior, next); err != nil {
-			t.Fatal(err)
-		}
-		if b, err := os.ReadFile(filepath.Join(dir, "live.age")); err != nil || string(b) != "content" {
-			t.Fatalf("read after cleanup: %q, %v", b, err)
-		}
-	}
-}
-
-func TestManifestRejectsLossyText(t *testing.T) {
-	cfg := publicationConfig(t)
-	good := Manifest{Format: FormatVersion, Encrypted: true, Counts: map[string]int{"valid": 1, "�": 3}}
-	if err := WriteManifest(cfg.Repo, good); err != nil {
-		t.Fatal(err)
-	}
-	if m, err := ReadManifest(cfg.Repo); err != nil || !reflect.DeepEqual(m.Counts, good.Counts) {
-		t.Fatalf("valid replacement character did not round-trip: %+v, %v", m.Counts, err)
-	}
-	before := publishedFiles(t, cfg.Repo)
-	bad := string([]byte{0xff})
-	cases := map[string]func(*Manifest){
-		"recipient":  func(m *Manifest) { m.Recipients = []string{bad} },
-		"count key":  func(m *Manifest) { m.Counts = map[string]int{bad: 1, "�": 2} },
-		"table":      func(m *Manifest) { m.Shards = []ShardEntry{{Table: bad}} },
-		"shard path": func(m *Manifest) { m.Shards = []ShardEntry{{Path: "data/" + bad + ".age"}} },
-		"digest":     func(m *Manifest) { m.Shards = []ShardEntry{{SHA256: bad}} },
-		"file path":  func(m *Manifest) { m.Files = []FileEntry{{Shard: "data/" + bad + ".age"}} },
-	}
-	for label, mutate := range cases {
-		m := good
-		mutate(&m)
-		if err := WriteManifest(cfg.Repo, m); err == nil {
-			t.Errorf("published an unrepresentable %s", label)
-		}
-	}
-	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
-		t.Fatal("failed writes replaced the previous manifest")
-	}
-}
-
-func TestRecordWriterRejectsLossyNames(t *testing.T) {
-	cfg := publicationConfig(t)
-	shard := Shard{Table: "t", Path: "data/t.age", Rows: []string{"one"}}
-	first, err := WriteSnapshot(t.Context(), cfg, []Shard{shard}, Manifest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := publishedFiles(t, cfg.Repo)
-	bad := string([]byte{0xff})
-	for _, update := range []func(*Shard){
-		func(s *Shard) { s.Table = bad }, func(s *Shard) { s.CountKey = bad }, func(s *Shard) { s.Path = "data/" + bad + ".age" },
-	} {
-		next := shard
-		update(&next)
-		if _, err := WriteSnapshot(t.Context(), cfg, []Shard{next}, first); err == nil {
-			t.Errorf("published a lossy shard descriptor")
-		}
-	}
-	if _, err := WriteShard(cfg, Manifest{}, bad, shard.Path, []byte("body"), 1, false); err == nil {
-		t.Error("standalone writer accepted an unrepresentable table")
-	}
-	if !reflect.DeepEqual(before, publishedFiles(t, cfg.Repo)) {
-		t.Fatal("failed writes changed the previous archive")
 	}
 }
 

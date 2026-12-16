@@ -17,6 +17,50 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestOpenReadOnlySeesUncheckpointedCommit(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "archive.db")
+	writer, err := Open(ctx, Options{Path: path, Schema: "create table events(value text)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+
+	if _, err := writer.DB().ExecContext(ctx, "pragma wal_autocheckpoint=0"); err != nil {
+		t.Fatal(err)
+	}
+	var busy, frames, copied int
+	if err := writer.DB().QueryRowContext(ctx, "pragma wal_checkpoint(truncate)").Scan(&busy, &frames, &copied); err != nil {
+		t.Fatal(err)
+	}
+	if busy != 0 || frames != 0 || copied != 0 {
+		t.Fatalf("initial checkpoint returned %d, %d, %d", busy, frames, copied)
+	}
+	if _, err := writer.DB().ExecContext(ctx, "insert into events values ('committed')"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Fatal("expected the commit in the WAL")
+	}
+
+	reader, err := OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	var value string
+	if err := reader.DB().QueryRowContext(ctx, "select value from events").Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if value != "committed" {
+		t.Fatalf("read %q from the active writer's database", value)
+	}
+}
+
 func TestOpenRejectsNewerVersionBeforeSchema(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "archive.db")
@@ -807,6 +851,109 @@ func TestCreateDatabaseBelowSymlinkTraversal(t *testing.T) {
 	}
 }
 
+func TestSchemaVersionWithApplicationCollation(t *testing.T) {
+	// RegisterCollationUtf8 applies to all subsequently opened connections.
+	if os.Getenv("CRAWLKIT_STORE_COLLATION_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSchemaVersionWithApplicationCollation$")
+		cmd.Env = append(os.Environ(), "CRAWLKIT_STORE_COLLATION_FIXTURE=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return
+	}
+	if err := sqlite.RegisterCollationUtf8("NOCASE", strings.Compare); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "mixed.db")
+	st, err := Open(ctx, Options{Path: path, Schema: `
+		create table SCHEMA_MIGRATIONS(version integer);
+		insert into SCHEMA_MIGRATIONS values (7);
+		create table events(value);
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 7 {
+		t.Errorf("version = %d, %v", version, err)
+	}
+	older, err := Open(ctx, Options{Path: path, SchemaVersion: 6, Schema: "insert into events values('older')"})
+	if err == nil {
+		older.Close()
+		t.Fatal("opened newer database")
+	}
+	var count int
+	if err := st.DB().QueryRowContext(ctx, "select count(*) from events").Scan(&count); err != nil || count != 0 {
+		t.Errorf("older schema applied: count=%d, err=%v", count, err)
+	}
+}
+
+func TestFTS5QuotesNULAsTokenSeparator(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "fts.db"), Schema: "create virtual table docs using fts5(body)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, text := range []string{"first\x00second", "first gap second", "third"} {
+		if _, err := st.DB().ExecContext(ctx, "insert into docs(body) values(?)", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terms, err := FTS5Terms("first\x00second third", "OR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	and, err := FTS5Terms("first \x00 second", "AND")
+	if err != nil {
+		t.Fatal(err)
+	}
+	implicit, err := FTS5Terms("first \x00 second", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query, want string
+	}{
+		{FTS5Phrase("first\x00second"), "1"},
+		{FTS5Phrase("\x00first\x00"), "1,2"},
+		{FTS5Phrase("\x00"), ""},
+		{terms, "1,3"},
+		{and, "1,2"},
+		{implicit, "1,2"},
+	} {
+		var ids string
+		err := st.DB().QueryRowContext(ctx, "select coalesce(group_concat(rowid), '') from (select rowid from docs where docs match ? order by rowid)", tc.query).Scan(&ids)
+		if err != nil || ids != tc.want {
+			t.Errorf("MATCH %q: ids = %q, %v; want %q", tc.query, ids, err, tc.want)
+		}
+	}
+}
+
+func TestOpenReadOnlyAnonymousMemory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx := t.Context()
+	ro, err := OpenReadOnly(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if ro.Path() != ":memory:" {
+		t.Fatalf("Path = %q", ro.Path())
+	}
+	var file string
+	if err := ro.DB().QueryRowContext(ctx, "select file from pragma_database_list where name = 'main'").Scan(&file); err != nil || file != "" {
+		t.Fatalf("main database file = %q, %v", file, err)
+	}
+	if _, err := ro.DB().ExecContext(ctx, "create table example(value text)"); err == nil {
+		t.Fatal("read-only memory database accepted a write")
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Fatalf("working directory entries = %v, %v", files, err)
+	}
+}
+
 func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -1001,11 +1148,11 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 				}
 				t.Cleanup(func() { conn.ExecContext(ctx, "rollback") })
 			}
-			err := createDBTarget(path, func(temp, dest string) (bool, error) {
+			err := createDBTarget(path, func(dirFD int, temp, dest string) (bool, error) {
 				if !creatorWins {
 					lock()
 				}
-				consumed, err := publishDBFile(temp, dest)
+				consumed, err := publishDBFile(dirFD, temp, dest)
 				if err == nil {
 					lock()
 				}
@@ -1031,7 +1178,7 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	var staging string
-	err := prepareDBFile(path, func(temp, dest string) (bool, error) {
+	err := prepareDBFile(path, func(_ int, temp, dest string) (bool, error) {
 		// Simulate the atomic rename publisher, then reuse its vacated name.
 		if err := os.Rename(temp, dest); err != nil {
 			return false, err
@@ -1044,108 +1191,5 @@ func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
 	}
 	if got, err := os.ReadFile(staging); err != nil || string(got) != "unrelated" {
 		t.Fatalf("vacated name after cleanup = %q, %v", got, err)
-	}
-}
-
-func TestSchemaVersionWithApplicationCollation(t *testing.T) {
-	// RegisterCollationUtf8 applies to all subsequently opened connections.
-	if os.Getenv("CRAWLKIT_STORE_COLLATION_FIXTURE") != "1" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestSchemaVersionWithApplicationCollation$")
-		cmd.Env = append(os.Environ(), "CRAWLKIT_STORE_COLLATION_FIXTURE=1")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, output)
-		}
-		return
-	}
-	if err := sqlite.RegisterCollationUtf8("NOCASE", strings.Compare); err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "mixed.db")
-	st, err := Open(ctx, Options{Path: path, Schema: `
-		create table SCHEMA_MIGRATIONS(version integer);
-		insert into SCHEMA_MIGRATIONS values (7);
-		create table events(value);
-	`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 7 {
-		t.Errorf("version = %d, %v", version, err)
-	}
-	older, err := Open(ctx, Options{Path: path, SchemaVersion: 6, Schema: "insert into events values('older')"})
-	if err == nil {
-		older.Close()
-		t.Fatal("opened newer database")
-	}
-	var count int
-	if err := st.DB().QueryRowContext(ctx, "select count(*) from events").Scan(&count); err != nil || count != 0 {
-		t.Errorf("older schema applied: count=%d, err=%v", count, err)
-	}
-}
-
-func TestFTS5QuotesNULAsTokenSeparator(t *testing.T) {
-	ctx := t.Context()
-	st, err := Open(ctx, Options{Path: filepath.Join(t.TempDir(), "fts.db"), Schema: "create virtual table docs using fts5(body)"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	for _, text := range []string{"first\x00second", "first gap second", "third"} {
-		if _, err := st.DB().ExecContext(ctx, "insert into docs(body) values(?)", text); err != nil {
-			t.Fatal(err)
-		}
-	}
-	terms, err := FTS5Terms("first\x00second third", "OR")
-	if err != nil {
-		t.Fatal(err)
-	}
-	and, err := FTS5Terms("first \x00 second", "AND")
-	if err != nil {
-		t.Fatal(err)
-	}
-	implicit, err := FTS5Terms("first \x00 second", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		query, want string
-	}{
-		{FTS5Phrase("first\x00second"), "1"},
-		{FTS5Phrase("\x00first\x00"), "1,2"},
-		{FTS5Phrase("\x00"), ""},
-		{terms, "1,3"},
-		{and, "1,2"},
-		{implicit, "1,2"},
-	} {
-		var ids string
-		err := st.DB().QueryRowContext(ctx, "select coalesce(group_concat(rowid), '') from (select rowid from docs where docs match ? order by rowid)", tc.query).Scan(&ids)
-		if err != nil || ids != tc.want {
-			t.Errorf("MATCH %q: ids = %q, %v; want %q", tc.query, ids, err, tc.want)
-		}
-	}
-}
-
-func TestOpenReadOnlyAnonymousMemory(t *testing.T) {
-	t.Chdir(t.TempDir())
-	ctx := t.Context()
-	ro, err := OpenReadOnly(ctx, ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ro.Close()
-	if ro.Path() != ":memory:" {
-		t.Fatalf("Path = %q", ro.Path())
-	}
-	var file string
-	if err := ro.DB().QueryRowContext(ctx, "select file from pragma_database_list where name = 'main'").Scan(&file); err != nil || file != "" {
-		t.Fatalf("main database file = %q, %v", file, err)
-	}
-	if _, err := ro.DB().ExecContext(ctx, "create table example(value text)"); err == nil {
-		t.Fatal("read-only memory database accepted a write")
-	}
-	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
-		t.Fatalf("working directory entries = %v, %v", files, err)
 	}
 }

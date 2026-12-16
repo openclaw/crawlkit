@@ -4,9 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 
 	"golang.org/x/sys/windows"
-	"testing"
 )
 
 func TestStoredEntryNameWindows(t *testing.T) {

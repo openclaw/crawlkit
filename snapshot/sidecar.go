@@ -139,7 +139,7 @@ func physicalSidecarDir(path string) (string, error) {
 		return "", fmt.Errorf("not a directory: %s", path)
 	}
 	if filepath.Separator == '/' && !filepath.IsAbs(path) {
-		cwd, err := syscall.Getwd()
+		cwd, err := pathjoin.PhysicalWorkingDir()
 		if err != nil {
 			return "", err
 		}

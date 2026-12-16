@@ -7,11 +7,16 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 // DefaultStableAttempts is the attempt count CopyStable uses when
@@ -75,7 +80,7 @@ func (e *SourceBusyError) Error() string {
 // InsufficientSpaceError reports that the temp filesystem cannot hold a copy.
 type InsufficientSpaceError struct {
 	Dir   string
-	Need  uint64 // bytes required, including headroom
+	Need  uint64 // bytes required, including headroom, capped at math.MaxUint64
 	Avail uint64
 }
 
@@ -128,9 +133,16 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	if attempts <= 0 {
 		attempts = DefaultStableAttempts
 	}
-	tmp, err := makeStableDir(opts.TempDir)
-	if err != nil {
-		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", err)
+	tmp, setupErr := makeStableDir(opts.TempDir)
+	if tmp == "" {
+		return "", nil, noop, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
+	}
+	absolute, selected := stableStagePaths(tmp)
+	removeDir := os.RemoveAll
+	if setupErr != nil {
+		// The stage was created, but its mode or ACL could not be established.
+		// It has received no files from us.
+		removeDir = os.Remove
 	}
 	var cleanupMu sync.Mutex
 	removed := false
@@ -138,7 +150,8 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		cleanupMu.Lock()
 		defer cleanupMu.Unlock()
 		if !removed {
-			removed = os.RemoveAll(tmp) == nil
+			err := removeDir(selected)
+			removed = err == nil || errors.Is(err, os.ErrNotExist)
 		}
 	}
 	succeeded := false
@@ -147,6 +160,10 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			remove()
 		}
 	}()
+
+	if setupErr != nil {
+		return "", nil, remove, fmt.Errorf("cache: create stable copy dir: %w", setupErr)
+	}
 
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -162,6 +179,7 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 			}
 			continue
 		}
+		reportDir, copies := stableReportPaths(tmp, copies, selected, absolute)
 		if opts.Verify != nil {
 			if err := opts.Verify(ctx, copies); err != nil {
 				return "", nil, remove, err
@@ -172,8 +190,64 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 		}
 		succeeded = true
 		stop := context.AfterFunc(ctx, remove)
-		return tmp, copies, func() { stop(); remove() }, nil
+		return reportDir, copies, func() { stop(); remove() }, nil
 	}
+}
+
+// Bind a relative spelling to the starting directory and remember a physical
+// path for cleanup before any callbacks can change cwd or retarget a symlink.
+// A short literal spelling can still work when path expansion fails.
+func stableStagePaths(dir string) (absolute, physical string) {
+	if runtime.GOOS == "windows" {
+		return dir, dir
+	}
+	selected, err := os.Stat(dir)
+	if err != nil {
+		return dir, dir
+	}
+	same := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && os.SameFile(selected, info)
+	}
+	absolute = dir
+	if !filepath.IsAbs(dir) {
+		if cwd, err := syscall.Getwd(); err == nil {
+			candidate := strings.TrimRight(cwd, "/") + "/" + dir
+			if same(candidate) {
+				absolute = candidate
+			}
+		}
+	}
+	physical, err = filepath.EvalSymlinks(absolute)
+	if err == nil && same(physical) {
+		return absolute, physical
+	}
+	return absolute, absolute
+}
+
+// Return one usable prefix for every copy. The absolute spelling through a
+// short alias can fit even when the fully expanded pathname does not.
+func stableReportPaths(dir string, copies []string, physical, absolute string) (string, []string) {
+	for _, prefix := range []string{physical, absolute} {
+		if prefix == dir {
+			return dir, copies
+		}
+		if len(copies) == 0 {
+			return prefix, copies
+		}
+		paths := make([]string, 0, len(copies))
+		for _, copyPath := range copies {
+			path := pathjoin.Under(prefix, filepath.Base(copyPath))
+			if _, err := os.Lstat(path); err != nil {
+				break
+			}
+			paths = append(paths, path)
+		}
+		if len(paths) == len(copies) {
+			return prefix, paths
+		}
+	}
+	return dir, copies
 }
 
 type stableSource struct {
@@ -182,6 +256,42 @@ type stableSource struct {
 	opened fs.FileInfo
 	copy   string
 	n      int64
+}
+
+func checkStableBudgets(files []*stableSource, dir string, opts StableOptions) error {
+	if opts.MaxBytes <= 0 && !opts.CheckFreeSpace {
+		return nil
+	}
+	// Each stat size fits in int64, but a set of files and its headroom may
+	// exceed even uint64. Keep the exact total until the space comparison.
+	var total big.Int
+	for _, file := range files {
+		total.Add(&total, big.NewInt(file.before.Size()))
+	}
+	if opts.MaxBytes > 0 && total.Cmp(big.NewInt(opts.MaxBytes)) > 0 {
+		return fmt.Errorf("source files are %s bytes, exceed limit %d", &total, opts.MaxBytes)
+	}
+	if !opts.CheckFreeSpace {
+		return nil
+	}
+	avail, measured, err := freeBytes(dir)
+	if err != nil {
+		return fmt.Errorf("measure free space: %w", err)
+	}
+	if !measured {
+		return nil
+	}
+	if opts.FreeSpaceHeadroom > 0 {
+		total.Add(&total, big.NewInt(opts.FreeSpaceHeadroom))
+	}
+	if !total.IsUint64() {
+		space := &InsufficientSpaceError{Dir: dir, Need: math.MaxUint64, Avail: avail}
+		return fmt.Errorf("required space is %s bytes: %w", &total, space)
+	}
+	if need := total.Uint64(); need > avail {
+		return &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
+	}
+	return nil
 }
 
 // copyStableOnce returns a SourceBusyError for changes a new attempt can recover from.
@@ -196,7 +306,6 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		return nil, err
 	}
 	var files []*stableSource
-	var total int64
 	for _, p := range srcs {
 		info, err := statStableSource(p)
 		if err != nil {
@@ -208,24 +317,10 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("source is not a regular file: %s", p)
 		}
-		total += info.Size()
 		files = append(files, &stableSource{path: p, before: info})
 	}
-	if opts.MaxBytes > 0 && total > opts.MaxBytes {
-		return nil, fmt.Errorf("source files are %d bytes, exceed limit %d", total, opts.MaxBytes)
-	}
-	if opts.CheckFreeSpace {
-		avail, measured, err := freeBytes(dir)
-		if err != nil {
-			return nil, fmt.Errorf("measure free space: %w", err)
-		}
-		need := uint64(total)
-		if opts.FreeSpaceHeadroom > 0 {
-			need += uint64(opts.FreeSpaceHeadroom)
-		}
-		if measured && avail < need {
-			return nil, &InsufficientSpaceError{Dir: dir, Need: need, Avail: avail}
-		}
+	if err := checkStableBudgets(files, dir, opts); err != nil {
+		return nil, err
 	}
 	if opts.afterStat != nil {
 		opts.afterStat(attempt)
@@ -317,15 +412,17 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 	if opened.Size() != f.before.Size() {
 		return false, fmt.Sprintf("%s size %d before, %d at open", filepath.Base(f.path), f.before.Size(), opened.Size()), nil
 	}
-	f.copy = filepath.Join(dir, filepath.Base(f.path))
+	f.copy = pathjoin.Under(dir, filepath.Base(f.path))
 	out, err := os.OpenFile(f.copy, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return false, "", fmt.Errorf("create stable copy: %w", err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := out.Chmod(0o600); err != nil {
-			_ = out.Close()
-			return false, "", fmt.Errorf("chmod stable copy: %w", err)
+		if info, err := out.Stat(); err != nil || info.Mode().Perm() != 0o600 {
+			if err := out.Chmod(0o600); err != nil {
+				_ = out.Close()
+				return false, "", fmt.Errorf("chmod stable copy: %w", err)
+			}
 		}
 	}
 	// Copy at most the approved size plus one byte, so a source that keeps
@@ -353,7 +450,7 @@ func clearDir(dir string) error {
 		return fmt.Errorf("read stable copy dir: %w", err)
 	}
 	for _, e := range ents {
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+		if err := os.RemoveAll(pathjoin.Under(dir, e.Name())); err != nil {
 			return fmt.Errorf("clear stable copy dir: %w", err)
 		}
 	}

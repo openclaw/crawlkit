@@ -1,10 +1,13 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -116,6 +119,53 @@ func TestSnapshotFileUsesSelectedDirectory(t *testing.T) {
 		t.Fatalf("returned path does not identify the capture: %v", err)
 	}
 	assertEmptyDir(t, neighbor)
+}
+
+func TestSnapshotFileUsesNativeFinalNameBudget(t *testing.T) {
+	for _, length := range []int{249, 255, 256} {
+		t.Run(strconv.Itoa(length), func(t *testing.T) {
+			dir := t.TempDir()
+			source := filepath.Join(dir, "input")
+			writeFile(t, source, "captured")
+			cacheDir := filepath.Join(dir, "cache")
+			if err := os.Mkdir(cacheDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Unix(0, 0).UTC()
+			prefix := now.Format("20060102T150405Z") + "-"
+			name := strings.Repeat("x", length-len(prefix))
+			want := filepath.Join(cacheDir, prefix+name)
+			linkErr := os.Link(source, want)
+			if linkErr == nil {
+				if err := os.Remove(want); err != nil {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(linkErr, syscall.ENAMETOOLONG) &&
+				!(runtime.GOOS == "windows" && (errors.Is(linkErr, syscall.Errno(206)) || errors.Is(linkErr, syscall.Errno(123)))) {
+				t.Fatalf("probe final name: %v", linkErr)
+			}
+			snap, err := SnapshotFile(SnapshotOptions{
+				SourcePath: source, CacheDir: cacheDir, Name: name, Now: func() time.Time { return now },
+			})
+			if linkErr != nil {
+				if !errors.Is(err, errors.Unwrap(linkErr)) || snap.Path != "" {
+					t.Fatalf("capture = %q, %v; native final name returned %v", snap.Path, err, linkErr)
+				}
+				assertEmptyDir(t, cacheDir)
+				return
+			}
+			if err != nil || snap.Path != want {
+				t.Fatalf("capture = %q, %v; want %q", snap.Path, err, want)
+			}
+			if data, err := os.ReadFile(want); err != nil || string(data) != "captured" {
+				t.Fatalf("read capture: %q, %v", data, err)
+			}
+			if err := os.Remove(want); err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyDir(t, cacheDir)
+		})
+	}
 }
 
 func TestLongCaptureNamesDoNotLimitStaging(t *testing.T) {

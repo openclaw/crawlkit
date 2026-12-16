@@ -2,8 +2,11 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,6 +230,41 @@ func TestResolveShardPathRejectsEscapes(t *testing.T) {
 	}
 }
 
+func TestHistoryDiscardsEntriesAfterManifestReadFailure(t *testing.T) {
+	// History fetches a configured origin. Keep repository setup and transport local to this fixture.
+	empty := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(empty, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "")
+	t.Setenv("GIT_TEMPLATE_DIR", empty)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "")
+	ctx := t.Context()
+	opts := mirror.Options{RepoPath: t.TempDir()}
+	entries, err := History(ctx, opts, 1)
+	if err != nil || entries == nil || len(entries) != 0 {
+		t.Fatalf("empty repository history = %#v, %v", entries, err)
+	}
+
+	for _, body := range []string{"{", `{"format":1,"counts":{"messages":7}}`} {
+		if err := os.WriteFile(filepath.Join(opts.RepoPath, "manifest.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if committed, err := mirror.Commit(ctx, opts, "update manifest"); err != nil || !committed {
+			t.Fatalf("commit manifest = %v, %v", committed, err)
+		}
+	}
+	entries, err = History(ctx, opts, 1)
+	if err != nil || len(entries) != 1 || entries[0].Manifest.Counts["messages"] != 7 {
+		t.Fatalf("latest history = %#v, %v", entries, err)
+	}
+	entries, err = History(ctx, opts, 2)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) || entries != nil {
+		t.Fatalf("history containing invalid older manifest = %#v, %v", entries, err)
+	}
+}
+
 func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -305,6 +343,24 @@ func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	if len(historicalRows) != 1 || historicalRows[0].Body != "first" {
 		t.Fatalf("historical rows = %#v", historicalRows)
 	}
+	t.Run("empty record manifest", func(t *testing.T) {
+		empty := manifest
+		empty.Shards = nil
+		got, commit, err := ReadSnapshotAt(ctx, cfg, mirrorOpts, empty, "snapshot/one")
+		if err != nil || got != nil || commit != first {
+			t.Fatalf("empty manifest returned %d records (nil=%v), commit %q, err %v; want commit %q", len(got), got == nil, commit, err, first)
+		}
+	})
+	t.Run("late record failure", func(t *testing.T) {
+		withMissing := manifest
+		missing := decoded[0].Entry
+		missing.Path = "data/missing.jsonl.gz.age"
+		withMissing.Shards = append(slices.Clone(manifest.Shards), missing)
+		got, commit, err := ReadSnapshotAt(ctx, cfg, mirrorOpts, withMissing, "snapshot/one")
+		if err == nil || got != nil || commit != "" {
+			t.Fatalf("missing final shard returned %d records (nil=%v), commit %q, err %v", len(got), got == nil, commit, err)
+		}
+	})
 	restoreRoot := filepath.Join(dir, "historical-restore")
 	if err := os.MkdirAll(restoreRoot, 0o700); err != nil {
 		t.Fatal(err)
@@ -325,6 +381,29 @@ func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	}
 	if secondManifest.Counts["messages"] != 1 {
 		t.Fatalf("second manifest = %#v", secondManifest)
+	}
+}
+
+func TestEncodeJSONLDiscardsPrefixOnRowError(t *testing.T) {
+	data, count, err := EncodeJSONL([]any{17, make(chan int)})
+	var unsupported *json.UnsupportedTypeError
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("encode error = %v, want an unsupported row type", err)
+	}
+	if data != nil || count != 0 {
+		t.Fatalf("failed encoding returned %q and %d rows", data, count)
+	}
+}
+
+func TestDecodeJSONLKeepsAcceptedRowsOnSyntaxError(t *testing.T) {
+	rows := []int{11}
+	err := DecodeJSONL([]byte("17\r\nNaN\n23\n"), &rows)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("decode error = %v, want a syntax error", err)
+	}
+	if want := []int{11, 17}; !slices.Equal(rows, want) {
+		t.Fatalf("decoded rows = %v, want %v", rows, want)
 	}
 }
 
@@ -414,5 +493,36 @@ func TestBackupArchiveUsesSelectedDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(neighbor, "data")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected neighbor data: %v", err)
+	}
+}
+
+func TestPruneChecksManifestBeforeRemovingFiles(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(data, "old.age")
+	if err := os.WriteFile(stale, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(root, "manifest.json")
+	if err := os.WriteFile(manifest, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(root, nil); err == nil {
+		t.Fatal("pruned with an unreadable manifest")
+	}
+	if body, err := os.ReadFile(stale); err != nil || string(body) != "old" {
+		t.Fatalf("stale object changed after refusal: %q, %v", body, err)
+	}
+	if err := os.Remove(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStaleShards(root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("pruning without a manifest left the stale object: %v", err)
 	}
 }

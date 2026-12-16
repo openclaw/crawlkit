@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/pathjoin"
@@ -35,7 +33,7 @@ type SQLiteSnapshot struct {
 // during replacement; publishing three fixed filenames is not atomic. If prior
 // entry spellings cannot be observed, rollback restores the contents using the
 // requested names and reports that limitation.
-func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
+func SnapshotSQLite(opts SQLiteSnapshotOptions) (_ SQLiteSnapshot, err error) {
 	source := opts.SourcePath
 	if source == "" {
 		return SQLiteSnapshot{}, errors.New("sqlite source path is required")
@@ -69,9 +67,9 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return SQLiteSnapshot{}, fmt.Errorf("create sqlite snapshot dir: %w", err)
 	}
-	destination, err = pathjoin.ResolveDir(destination)
-	if err != nil {
-		return SQLiteSnapshot{}, fmt.Errorf("resolve sqlite snapshot directory: %w", err)
+	nameErr := checkSQLiteBundleNames(source, destination, name, "")
+	if nameErr != nil && !errors.Is(nameErr, os.ErrPermission) {
+		return SQLiteSnapshot{}, nameErr
 	}
 	stage, err := os.MkdirTemp(destination, ".sqlite-snapshot-")
 	if err != nil {
@@ -80,35 +78,58 @@ func SnapshotSQLite(opts SQLiteSnapshotOptions) (SQLiteSnapshot, error) {
 	retainStage := false
 	defer func() {
 		if !retainStage {
-			_ = removeSQLiteStage(stage)
+			if cleanupErr := removeSQLiteStage(stage); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("remove sqlite snapshot staging at %s: %w", stage, cleanupErr))
+			}
 		}
 	}()
-	for _, dir := range []string{"next", "previous"} {
-		if err := os.Mkdir(filepath.Join(stage, dir), 0o700); err != nil {
+	// If parent metadata was denied, the newly created stage can now
+	// distinguish the two directory entries without listing either parent.
+	if nameErr != nil {
+		if err := checkSQLiteBundleNames(source, destination, name, stage); err != nil {
 			return SQLiteSnapshot{}, err
 		}
 	}
-	stagedPath := filepath.Join(stage, "next", name)
+	for _, dir := range []string{"next", "previous"} {
+		if err := os.Mkdir(pathjoin.Under(stage, dir), 0o700); err != nil {
+			return SQLiteSnapshot{}, err
+		}
+	}
+	stagedPath := pathjoin.Under(stage, "next", name)
 
-	result := SQLiteSnapshot{SourcePath: source, Path: filepath.Join(destination, name)}
+	result := SQLiteSnapshot{SourcePath: source, Path: pathjoin.Under(destination, name)}
 	copiedSuffixes := map[string]bool{}
+	var names []string
+	inputs := map[string]os.FileInfo{}
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		size, copied, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes, suffix != "")
+		size, input, err := copyOptionalFile(source+suffix, stagedPath+suffix, opts.MaxFileBytes, suffix != "", stage)
 		if err != nil {
 			return SQLiteSnapshot{}, err
 		}
-		if suffix == "" && !copied {
+		if suffix == "" && input == nil {
 			return SQLiteSnapshot{}, errors.New("sqlite source disappeared during capture")
 		}
-		if copied {
+		if input != nil {
+			inputs[suffix] = input
 			copiedSuffixes[suffix] = true
-			result.Files = append(result.Files, result.Path+suffix)
+			names = append(names, name+suffix)
 			result.SizeBytes += size
 		}
 	}
-	retainStage, err = publishSQLiteBundle(stagedPath, filepath.Join(stage, "previous", name), result.Path, copiedSuffixes)
+	if err := checkSQLiteAbsentSidecars(source, result.Path, stagedPath, stage, inputs); err != nil {
+		return SQLiteSnapshot{}, err
+	}
+	if err := checkSQLiteSourceEntries(source, opts.DestinationDir, result.Path, stage, inputs); err != nil {
+		return SQLiteSnapshot{}, err
+	}
+	retainStage, err = publishSQLiteBundle(stagedPath, pathjoin.Under(stage, "previous", name), result.Path, stage, copiedSuffixes)
 	if err != nil {
 		return SQLiteSnapshot{}, err
+	}
+	reportDir := reportedCaptureDir(destination, names)
+	result.Path = pathjoin.Under(reportDir, name)
+	for _, leaf := range names {
+		result.Files = append(result.Files, pathjoin.Under(reportDir, leaf))
 	}
 	retainStage = true // The committed result owns the outcome of the final cleanup.
 	if err := removeSQLiteStage(stage); err != nil {
@@ -135,12 +156,16 @@ func removeSQLiteStage(stage string) error {
 	return os.Remove(stage)
 }
 
-func publishSQLiteBundle(staged, previous, target string, copied map[string]bool) (bool, error) {
+func publishSQLiteBundle(staged, previous, target, stage string, copied map[string]bool) (bool, error) {
 	suffixes := []string{"", "-wal", "-shm"}
+	targetDir, _ := filepath.Split(target)
+	if targetDir == "" {
+		targetDir = "."
+	}
 	var old, published []string
 	for _, suffix := range suffixes {
 		info, err := os.Lstat(target + suffix)
-		if errors.Is(err, os.ErrNotExist) || (suffix != "" && absentLongSidecar(target+suffix, err)) {
+		if errors.Is(err, os.ErrNotExist) || suffix != "" && absentLongSidecar(target+suffix, err, stage) {
 			continue
 		}
 		if err != nil {
@@ -154,7 +179,7 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 	var names map[string]bool
 	if len(old) > 0 {
 		var err error
-		names, err = bundleNames(filepath.Dir(target))
+		names, err = bundleNames(targetDir)
 		if err != nil && !errors.Is(err, os.ErrPermission) {
 			return false, fmt.Errorf("list existing sqlite snapshot names: %w", err)
 		}
@@ -179,7 +204,9 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 			}
 		}
 		if restoreErr != nil {
-			return true, errors.Join(cause, fmt.Errorf("restore previous sqlite snapshot; recovery files retained at %s: %w", filepath.Dir(previous), restoreErr))
+			// Keep the directory traversal that still reaches the old files.
+			dir, _ := filepath.Split(previous)
+			return true, errors.Join(cause, fmt.Errorf("restore previous sqlite snapshot; recovery files retained at %s: %w", strings.TrimSuffix(dir, string(filepath.Separator)), restoreErr))
 		}
 		return false, cause
 	}
@@ -199,14 +226,14 @@ func publishSQLiteBundle(staged, previous, target string, copied map[string]bool
 			// Identify the directory entry removed by this rename. Inode
 			// comparisons alone cannot distinguish two existing hard links.
 			var err error
-			name, err = removedBundleName(filepath.Dir(target), names)
+			name, err = removedBundleName(targetDir, names)
 			if err != nil {
 				_, undoErr := rollback(err)
 				return true, fmt.Errorf("%w; prior sqlite file retained at %s", undoErr, previous+suffix)
 			}
 		}
 		delete(names, name)
-		moved = append(moved, priorPart{suffix, filepath.Join(filepath.Dir(target), name), knownName})
+		moved = append(moved, priorPart{suffix, pathjoin.Under(targetDir, name), knownName})
 	}
 	// Install the new sidecars before making their corresponding main visible.
 	for _, suffix := range []string{"-wal", "-shm", ""} {
@@ -279,49 +306,29 @@ func validateSQLitePath(path string) error {
 	return nil
 }
 
-// Confirm a failed optional lookup relative to its directory. A long full
-// pathname alone does not establish that a WAL or SHM entry is absent.
-func absentLongSidecar(path string, lookupErr error) bool {
-	if exceedsSidecarComponentLimit(path, lookupErr) {
-		return true
-	}
-	tooLong := func(err error) bool {
-		// Win32 reports ERROR_FILENAME_EXCED_RANGE for this lookup.
-		return errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(206)))
-	}
-	if !tooLong(lookupErr) {
-		return false
-	}
-	dir, leaf := filepath.Split(path)
-	if dir == "" {
-		dir = "."
-	}
-	lookedUp, err := inspectSidecarEntry(dir, leaf)
-	return lookedUp && (errors.Is(err, os.ErrNotExist) || tooLong(err))
-}
-
-func copyOptionalFile(source, target string, maxBytes int64, sidecar bool) (int64, bool, error) {
+func copyOptionalFile(source, target string, maxBytes int64, optional bool, stage string) (int64, os.FileInfo, error) {
 	in, err := os.Open(source) // #nosec G304 -- caller explicitly selects the local SQLite source.
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || (sidecar && absentLongSidecar(source, err)) {
-			return 0, false, nil
+		if errors.Is(err, os.ErrNotExist) || optional && absentLongSidecar(source, err, stage) {
+			return 0, nil, nil
 		}
-		return 0, false, fmt.Errorf("open sqlite snapshot source: %w", err)
+		return 0, nil, fmt.Errorf("open sqlite snapshot source: %w", err)
 	}
 	defer in.Close()
 	info, err := in.Stat()
 	if err != nil {
-		return 0, false, fmt.Errorf("stat sqlite snapshot source: %w", err)
+		return 0, nil, fmt.Errorf("stat sqlite snapshot source: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return 0, false, fmt.Errorf("sqlite snapshot source is not a regular file: %s", source)
+		return 0, nil, fmt.Errorf("sqlite snapshot source is not a regular file: %s", source)
 	}
 	if maxBytes > 0 && info.Size() > maxBytes {
-		return 0, false, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
+		return 0, nil, fmt.Errorf("sqlite snapshot file %s is %d bytes, exceeds limit %d", source, info.Size(), maxBytes)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".part-")
+	parent, _ := filepath.Split(target)
+	tmp, err := os.CreateTemp(parent, ".part-")
 	if err != nil {
-		return 0, false, fmt.Errorf("create sqlite snapshot: %w", err)
+		return 0, nil, fmt.Errorf("create sqlite snapshot: %w", err)
 	}
 	tmpPath := tmp.Name()
 	committed := false
@@ -332,7 +339,7 @@ func copyOptionalFile(source, target string, maxBytes int64, sidecar bool) (int6
 	}()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	copied, exceeded, err := copyLimited(tmp, in, maxBytes)
 	if err == nil && exceeded {
@@ -340,18 +347,18 @@ func copyOptionalFile(source, target string, maxBytes int64, sidecar bool) (int6
 	}
 	if err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := tmp.Close(); err != nil {
-		return 0, false, err
+		return 0, nil, err
 	}
 	if err := os.Rename(tmpPath, target); err != nil {
-		return 0, false, fmt.Errorf("commit sqlite snapshot: %w", err)
+		return 0, nil, fmt.Errorf("commit sqlite snapshot: %w", err)
 	}
 	committed = true
-	return copied, true, nil
+	return copied, info, nil
 }

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
+
+- Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.
+
+- Use the native Windows entry spelling during SQLite capture rollback when the destination directory cannot be listed. Report when the previous spelling could not be recovered.
+
+- On other POSIX systems, capture a main-only SQLite bundle when a complete directory listing accounts for every entry, including the capture’s own staging directory.
+
+- Keep a short, usable path for stable cache copies when resolving the staging directory would exceed a filesystem path limit or require additional metadata access.
+
+- Create SQLite databases on Darwin and Linux when the requested path fits but the temporary filename exceeds the path limit.
+
+- Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.
+
+- Capture main-only SQLite databases on APFS, HFS and supported local Linux filesystems when the spelling and component limit rule out an optional sidecar.
+
+- Capture SQLite bundles whose member names fit the filesystem but leave no room for a staging suffix.
+
+- Distinguish folded spellings of independent SQLite directory links on APFS.
+
+- Preserve directory links used by SQLite captures when the linked directory restricts metadata access.
+
+- Restore SQLite sidecar links under their requested names when an unlistable directory cannot identify the old spelling.
+
+- Preserve later links in the source path when a SQLite capture encounters independent hard links.
+
+- Allow SQLite captures through a separate hard link to a directory symlink being replaced.
+
+- Stage SQLite copies through the selected directory spelling and return paths that can reopen every captured bundle member and the previous files retained after a failed rollback.
+
+- Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory. Protect source entries reached through file links or alternate spellings, including WAL and SHM names that do not yet exist.
+
+- Keep cache directories usable when a parent permits traversal but restricts metadata lookups.
+
+- Stop snapshot export before the next filter or row encoder when a filter cancels its context.
+
 - Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
 
 - Prune obsolete shards beside linked attachment directories when the working directory is accessible but its parent denies traversal, including when the attachment directory itself denies search.
@@ -54,7 +90,7 @@
 
 - Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change, including when started from a symlinked working directory.
 
-- Keep stable cache copy paths and their cleanup usable after the caller changes working directory.
+- Keep stable copies and cleanup reachable after changing the working directory or retargeting the input directory alias when the physical stage path is available.
 
 - Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
 
@@ -132,7 +168,7 @@
 
 - Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
 
-- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy.
+- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy. Report the stage path when failed-capture cleanup also fails.
 
 - Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
 

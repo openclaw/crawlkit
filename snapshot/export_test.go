@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -152,6 +153,57 @@ insert into parents values(1,1); insert into children values(1,1);`)
 	}
 	if parent != 1 || child != 1 {
 		t.Fatalf("incoherent exported versions: parent=%d child=%d", parent, child)
+	}
+}
+
+type observedExportValue func()
+
+func (observe observedExportValue) MarshalJSON() ([]byte, error) {
+	observe()
+	return []byte("1"), nil
+}
+
+func TestExportStopsAfterCancellingFilter(t *testing.T) {
+	db := exportTestDB(t, "create table things(id integer primary key); insert into things values(1)")
+	root := t.TempDir()
+	baseOpts := ExportOptions{DB: db, RootDir: root, Tables: []string{"things"}}
+	previous, err := Export(t.Context(), baseOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := packBytes(t, root, previous)
+	for _, stage := range []string{"filter", "filterTx"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			opts := baseOpts
+			calls, encoded := 0, false
+			opts.Filter = func(_ string, row map[string]any) (bool, error) {
+				row["id"] = observedExportValue(func() { encoded = true })
+				if stage == "filter" {
+					cancel()
+				}
+				return true, nil
+			}
+			opts.FilterTx = func(context.Context, *sql.Tx, string, map[string]any) (bool, error) {
+				calls++
+				if stage == "filterTx" {
+					cancel()
+				}
+				return true, nil
+			}
+			_, err := Export(ctx, opts)
+			wantCalls := 0
+			if stage == "filterTx" {
+				wantCalls = 1
+			}
+			if !errors.Is(err, context.Canceled) || calls != wantCalls || encoded {
+				t.Errorf("export returned %v, transaction filter calls = %d, row encoded = %t", err, calls, encoded)
+			}
+			if after := packBytes(t, root, previous); !reflect.DeepEqual(before, after) {
+				t.Error("canceled export changed the previous pack")
+			}
+		})
 	}
 }
 

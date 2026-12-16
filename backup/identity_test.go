@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,6 +37,61 @@ func TestEnsureIdentityConcurrentCreatorsAgree(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("identity staging files leaked: %v, %v", entries, err)
+	}
+}
+
+func TestPublishIdentityKeepsWinner(t *testing.T) {
+	profiles := []struct {
+		name    string
+		profile CryptoProfile
+	}{
+		{"classic", CryptoProfileClassic},
+		{"hybrid", CryptoProfileHybrid},
+	}
+	for _, winner := range profiles {
+		for _, candidate := range profiles {
+			t.Run(winner.name+"/"+candidate.name, func(t *testing.T) {
+				base := t.TempDir()
+				dir := filepath.Join(base, "keys")
+				path := filepath.Join(dir, "winner.age")
+				survivingRecipient, err := EnsureIdentityProfile(path, winner.profile)
+				profileOK(t, err)
+				// Keep a separate name for the original inode throughout publication.
+				witness := filepath.Join(base, "original.age")
+				profileOK(t, os.Link(path, witness))
+				original := profileRead(t, path)
+
+				alternate := filepath.Join(t.TempDir(), "alternate.age")
+				candidateRecipient, err := EnsureIdentityProfile(alternate, candidate.profile)
+				profileOK(t, err)
+				secret := strings.TrimSuffix(string(profileRead(t, alternate)), "\n")
+				// A concurrent creator has linked its identity before our publication.
+				got, err := publishIdentity(path, secret, candidateRecipient, candidate.profile)
+				if candidate.profile == winner.profile {
+					profileOK(t, err)
+					if got != survivingRecipient || got == candidateRecipient {
+						t.Fatal("publisher did not return the surviving recipient")
+					}
+				} else {
+					_, readErr := RecipientFromIdentityProfile(path, candidate.profile)
+					if readErr == nil || err == nil || got != "" || err.Error() != readErr.Error() {
+						t.Fatal("publisher did not return the surviving identity's profile error")
+					}
+				}
+				after, err := os.Stat(path)
+				profileOK(t, err)
+				originalInfo, err := os.Stat(witness)
+				profileOK(t, err)
+				if !os.SameFile(originalInfo, after) || !bytes.Equal(original, profileRead(t, path)) {
+					t.Fatal("losing publisher replaced the existing identity")
+				}
+				entries, err := os.ReadDir(dir)
+				profileOK(t, err)
+				if len(entries) != 1 {
+					t.Fatal("losing publisher left a staging file")
+				}
+			})
+		}
 	}
 }
 
