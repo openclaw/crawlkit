@@ -230,6 +230,14 @@ func TestResolveShardPathRejectsEscapes(t *testing.T) {
 }
 
 func TestHistoryDiscardsEntriesAfterManifestReadFailure(t *testing.T) {
+	// History fetches a configured origin. Keep repository setup and transport local to this fixture.
+	empty := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(empty, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "")
+	t.Setenv("GIT_TEMPLATE_DIR", empty)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "")
 	ctx := t.Context()
 	opts := mirror.Options{RepoPath: t.TempDir()}
 	entries, err := History(ctx, opts, 1)
