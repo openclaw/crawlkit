@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"runtime"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -36,6 +37,39 @@ func DenyListing(t *testing.T, dir string) {
 	}
 	set("(D;;0x1;;;" + sid + ")")
 	t.Cleanup(func() { set("") })
+
+	// Go opens directories with backup semantics. Exercise the ACL on the
+	// calling test goroutine even when its process holds backup privileges.
+	runtime.LockOSThread()
+	if err := windows.ImpersonateSelf(windows.SecurityImpersonation); err != nil {
+		runtime.UnlockOSThread()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.RevertToSelf(); err != nil {
+			t.Errorf("revert test thread token: %v", err)
+			return // Leave the thread locked until the test goroutine exits.
+		}
+		runtime.UnlockOSThread()
+	})
+	var token windows.Token
+	if err := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_ADJUST_PRIVILEGES, true, &token); err != nil {
+		t.Fatal(err)
+	}
+	defer token.Close()
+	for _, name := range []string{"SeBackupPrivilege", "SeRestorePrivilege"} {
+		privilege, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privs := windows.Tokenprivileges{PrivilegeCount: 1}
+		if err := windows.LookupPrivilegeValue(nil, privilege, &privs.Privileges[0].Luid); err != nil {
+			t.Fatalf("look up %s: %v", name, err)
+		}
+		if err := windows.AdjustTokenPrivileges(token, false, &privs, 0, nil, nil); err != nil {
+			t.Fatalf("disable %s: %v", name, err)
+		}
+	}
 	if _, err := os.ReadDir(dir); !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("directory listing error = %v, want permission denied", err)
 	}
