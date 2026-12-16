@@ -343,6 +343,14 @@ func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	if len(historicalRows) != 1 || historicalRows[0].Body != "first" {
 		t.Fatalf("historical rows = %#v", historicalRows)
 	}
+	t.Run("empty record manifest", func(t *testing.T) {
+		empty := manifest
+		empty.Shards = nil
+		got, commit, err := ReadSnapshotAt(ctx, cfg, mirrorOpts, empty, "snapshot/one")
+		if err != nil || got != nil || commit != first {
+			t.Fatalf("empty manifest returned %d records (nil=%v), commit %q, err %v; want commit %q", len(got), got == nil, commit, err, first)
+		}
+	})
 	t.Run("late record failure", func(t *testing.T) {
 		withMissing := manifest
 		missing := decoded[0].Entry
