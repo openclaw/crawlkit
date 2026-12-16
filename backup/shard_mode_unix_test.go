@@ -3,6 +3,8 @@
 package backup
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,6 +80,54 @@ func TestPublishedIdentityReadableUnderRestrictiveUmask(t *testing.T) {
 		got, err := RecipientFromIdentityProfile(key, profile)
 		if err != nil || got != want {
 			t.Errorf("profile %q could not recover its published recipient: %v", profile, err)
+		}
+	}
+}
+
+func TestIdentitySurvivesDirectorySyncOpenFailure(t *testing.T) {
+	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
+		dir := t.TempDir()
+		parent, err := filepath.EvalSymlinks(dir)
+		profileOK(t, err)
+		profileOK(t, os.Chmod(dir, 0o300))
+		t.Cleanup(func() { profileOK(t, os.Chmod(dir, 0o700)) })
+
+		// Privileged callers can open this directory despite its mode.
+		probe, openErr := os.Open(dir)
+		if openErr == nil {
+			profileOK(t, probe.Close())
+		} else if !errors.Is(openErr, os.ErrPermission) {
+			t.Fatal(openErr)
+		}
+
+		path := filepath.Join(dir, "identity.age")
+		first, err := EnsureIdentityProfile(path, profile)
+		if openErr != nil {
+			var pe *os.PathError
+			if first != "" || !errors.As(err, &pe) || pe.Op != "open" || pe.Path != parent || !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("profile %q directory-sync error = %v", profile, err)
+			}
+		} else {
+			profileOK(t, err)
+		}
+		survivor, err := RecipientFromIdentityProfile(path, profile)
+		profileOK(t, err)
+		before, err := os.Stat(path)
+		profileOK(t, err)
+		key := profileRead(t, path)
+		again, err := EnsureIdentityProfile(path, profile)
+		profileOK(t, err)
+		after, err := os.Stat(path)
+		profileOK(t, err)
+		if survivor == "" || again != survivor || (openErr == nil && first != survivor) || !os.SameFile(before, after) ||
+			after.Mode().Perm() != 0o600 || !bytes.Equal(key, profileRead(t, path)) {
+			t.Fatalf("profile %q retry failed to keep the published identity", profile)
+		}
+		profileOK(t, os.Chmod(dir, 0o700))
+		entries, err := os.ReadDir(dir)
+		profileOK(t, err)
+		if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+			t.Fatal("unexpected entries after identity publication")
 		}
 	}
 }
