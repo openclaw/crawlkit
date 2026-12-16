@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -373,6 +374,18 @@ func TestEncodeJSONLDiscardsPrefixOnRowError(t *testing.T) {
 	}
 	if data != nil || count != 0 {
 		t.Fatalf("failed encoding returned %q and %d rows", data, count)
+	}
+}
+
+func TestDecodeJSONLKeepsAcceptedRowsOnSyntaxError(t *testing.T) {
+	rows := []int{11}
+	err := DecodeJSONL([]byte("17\r\nNaN\n23\n"), &rows)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("decode error = %v, want a syntax error", err)
+	}
+	if want := []int{11, 17}; !slices.Equal(rows, want) {
+		t.Fatalf("decoded rows = %v, want %v", rows, want)
 	}
 }
 
