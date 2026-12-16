@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
+
 - On POSIX, refuse SQLite opens through ordinary relative filesystem paths after the working directory has been removed. Explicit `file:` URIs keep SQLite’s own path resolution.
 
 - Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
