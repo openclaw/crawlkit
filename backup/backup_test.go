@@ -365,6 +365,17 @@ func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	}
 }
 
+func TestEncodeJSONLDiscardsPrefixOnRowError(t *testing.T) {
+	data, count, err := EncodeJSONL([]any{17, make(chan int)})
+	var unsupported *json.UnsupportedTypeError
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("encode error = %v, want an unsupported row type", err)
+	}
+	if data != nil || count != 0 {
+		t.Fatalf("failed encoding returned %q and %d rows", data, count)
+	}
+}
+
 func TestJSONLRowLimitAllowsMultipleBoundaryRows(t *testing.T) {
 	const limit = 16 * 1024 * 1024
 	value := strings.Repeat("x", limit-3) // Two JSON quotes and the newline fill the row limit.
