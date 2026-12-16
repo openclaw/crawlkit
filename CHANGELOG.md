@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
+
 - Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.
 
 - Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction. Reject resolved targets whose trailing spaces or dots would redirect SQLite to a neighboring file.
