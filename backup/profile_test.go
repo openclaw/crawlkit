@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,25 @@ func TestProfilePublicPreflight(t *testing.T) {
 	profileFail(t, ValidateWriteProfile(cfg), "not an encryption recipient")
 	if _, err := os.Stat(cfg.Repo); !os.IsNotExist(err) {
 		t.Fatalf("preflight changed the destination: %v", err)
+	}
+}
+
+func TestValidateManifestProfilePreservesFirstRecipientError(t *testing.T) {
+	const first = "bad\xff"
+	_, want := age.ParseHybridRecipient(first)
+	if want == nil {
+		t.Fatal("expected the first recipient to fail parsing")
+	}
+	manifest := Manifest{
+		CryptoProfile: CryptoProfileHybrid,
+		Format:        HybridFormatVersion,
+		Encrypted:     true,
+		Recipients:    []string{"", "\u2003" + first + "\u0085", "later"},
+	}
+	err := ValidateManifestProfile(CryptoProfileHybrid, manifest)
+	cause := errors.Unwrap(err)
+	if cause == nil || cause.Error() != want.Error() {
+		t.Fatalf("ValidateManifestProfile returned %v with cause %v, want cause %v", err, cause, want)
 	}
 }
 
