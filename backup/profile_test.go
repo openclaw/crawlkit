@@ -48,6 +48,25 @@ func TestProfilePublicPreflight(t *testing.T) {
 	}
 }
 
+func TestValidateWriteProfileNormalizesHybridRecipients(t *testing.T) {
+	cfg := profileConfig(t, CryptoProfileHybrid)
+	key := cfg.Recipients[0]
+	cfg.Recipients = []string{"\u2003" + key + "\u0085", "", key}
+	profileOK(t, ValidateWriteProfile(cfg))
+
+	cfg.Identity = filepath.Join(t.TempDir(), "missing")
+	cfg.Recipients = []string{"z-invalid", "  a-invalid  "}
+	_, want := age.ParseHybridRecipient("a-invalid")
+	if want == nil {
+		t.Fatal("expected a-invalid to fail parsing")
+	}
+	err := ValidateWriteProfile(cfg)
+	cause := errors.Unwrap(err)
+	if cause == nil || cause.Error() != want.Error() {
+		t.Fatalf("ValidateWriteProfile returned %v with cause %v, want cause %v", err, cause, want)
+	}
+}
+
 func TestValidateManifestProfilePreservesFirstRecipientError(t *testing.T) {
 	const first = "bad\xff"
 	_, want := age.ParseHybridRecipient(first)
