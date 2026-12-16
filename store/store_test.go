@@ -17,6 +17,50 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestOpenReadOnlySeesUncheckpointedCommit(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "archive.db")
+	writer, err := Open(ctx, Options{Path: path, Schema: "create table events(value text)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+
+	if _, err := writer.DB().ExecContext(ctx, "pragma wal_autocheckpoint=0"); err != nil {
+		t.Fatal(err)
+	}
+	var busy, frames, copied int
+	if err := writer.DB().QueryRowContext(ctx, "pragma wal_checkpoint(truncate)").Scan(&busy, &frames, &copied); err != nil {
+		t.Fatal(err)
+	}
+	if busy != 0 || frames != 0 || copied != 0 {
+		t.Fatalf("initial checkpoint returned %d, %d, %d", busy, frames, copied)
+	}
+	if _, err := writer.DB().ExecContext(ctx, "insert into events values ('committed')"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Fatal("expected the commit in the WAL")
+	}
+
+	reader, err := OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	var value string
+	if err := reader.DB().QueryRowContext(ctx, "select value from events").Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if value != "committed" {
+		t.Fatalf("read %q from the active writer's database", value)
+	}
+}
+
 func TestOpenRejectsNewerVersionBeforeSchema(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "archive.db")
