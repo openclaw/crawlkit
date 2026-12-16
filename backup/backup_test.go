@@ -343,6 +343,16 @@ func TestHistoricalEncryptedSnapshot(t *testing.T) {
 	if len(historicalRows) != 1 || historicalRows[0].Body != "first" {
 		t.Fatalf("historical rows = %#v", historicalRows)
 	}
+	t.Run("late record failure", func(t *testing.T) {
+		withMissing := manifest
+		missing := decoded[0].Entry
+		missing.Path = "data/missing.jsonl.gz.age"
+		withMissing.Shards = append(slices.Clone(manifest.Shards), missing)
+		got, commit, err := ReadSnapshotAt(ctx, cfg, mirrorOpts, withMissing, "snapshot/one")
+		if err == nil || got != nil || commit != "" {
+			t.Fatalf("missing final shard returned %d records (nil=%v), commit %q, err %v", len(got), got == nil, commit, err)
+		}
+	})
 	restoreRoot := filepath.Join(dir, "historical-restore")
 	if err := os.MkdirAll(restoreRoot, 0o700); err != nil {
 		t.Fatal(err)
