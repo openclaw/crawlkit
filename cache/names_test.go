@@ -198,13 +198,12 @@ func TestLongCaptureNamesDoNotLimitStaging(t *testing.T) {
 }
 
 func TestSQLiteMainOnlyAtFilenameLimit(t *testing.T) {
-	dir := t.TempDir()
+	dir, dest := mainOnlyFixtureDirs(t)
 	name := strings.Repeat("x", 255)
 	source := filepath.Join(dir, name)
 	if err := os.WriteFile(source, []byte("main"), 0o600); err != nil {
 		t.Skipf("filesystem does not support a 255-byte name: %v", err)
 	}
-	dest := t.TempDir()
 	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 		if err := os.Chmod(dir, 0o100); err != nil {
 			t.Fatal(err)
