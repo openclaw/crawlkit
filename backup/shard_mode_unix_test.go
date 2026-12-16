@@ -87,7 +87,7 @@ func TestPublishedIdentityReadableUnderRestrictiveUmask(t *testing.T) {
 func TestIdentitySurvivesDirectorySyncOpenFailure(t *testing.T) {
 	for _, profile := range []CryptoProfile{CryptoProfileClassic, CryptoProfileHybrid} {
 		dir := t.TempDir()
-		parent, err := filepath.EvalSymlinks(dir)
+		parent, err := os.Stat(dir)
 		profileOK(t, err)
 		profileOK(t, os.Chmod(dir, 0o300))
 		t.Cleanup(func() { profileOK(t, os.Chmod(dir, 0o700)) })
@@ -104,8 +104,13 @@ func TestIdentitySurvivesDirectorySyncOpenFailure(t *testing.T) {
 		first, err := EnsureIdentityProfile(path, profile)
 		if openErr != nil {
 			var pe *os.PathError
-			if first != "" || !errors.As(err, &pe) || pe.Op != "open" || pe.Path != parent || !errors.Is(err, os.ErrPermission) {
+			if first != "" || !errors.As(err, &pe) || pe.Op != "open" || !filepath.IsAbs(pe.Path) || !errors.Is(err, os.ErrPermission) {
 				t.Fatalf("profile %q directory-sync error = %v", profile, err)
+			}
+			reported, err := os.Stat(pe.Path)
+			profileOK(t, err)
+			if !os.SameFile(parent, reported) {
+				t.Fatal("sync failure reported a different identity directory")
 			}
 		} else {
 			profileOK(t, err)
