@@ -2,6 +2,8 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,6 +226,33 @@ func TestResolveShardPathRejectsEscapes(t *testing.T) {
 		if _, err := ResolveShardPath(t.TempDir(), rel); err == nil {
 			t.Fatalf("expected error for %q", rel)
 		}
+	}
+}
+
+func TestHistoryDiscardsEntriesAfterManifestReadFailure(t *testing.T) {
+	ctx := t.Context()
+	opts := mirror.Options{RepoPath: t.TempDir()}
+	entries, err := History(ctx, opts, 1)
+	if err != nil || entries == nil || len(entries) != 0 {
+		t.Fatalf("empty repository history = %#v, %v", entries, err)
+	}
+
+	for _, body := range []string{"{", `{"format":1,"counts":{"messages":7}}`} {
+		if err := os.WriteFile(filepath.Join(opts.RepoPath, "manifest.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if committed, err := mirror.Commit(ctx, opts, "update manifest"); err != nil || !committed {
+			t.Fatalf("commit manifest = %v, %v", committed, err)
+		}
+	}
+	entries, err = History(ctx, opts, 1)
+	if err != nil || len(entries) != 1 || entries[0].Manifest.Counts["messages"] != 7 {
+		t.Fatalf("latest history = %#v, %v", entries, err)
+	}
+	entries, err = History(ctx, opts, 2)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) || entries != nil {
+		t.Fatalf("history containing invalid older manifest = %#v, %v", entries, err)
 	}
 }
 
