@@ -90,6 +90,22 @@ func bindIdentityParent(parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A removed working directory can leave Getwd reporting its former name.
+	// Never let MkdirAll recreate it or install a key in its replacement.
+	current, err := os.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	named, err := os.Stat(cwd)
+	if os.IsNotExist(err) {
+		return "", syscall.ENOENT
+	}
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(current, named) {
+		return "", syscall.ENOENT
+	}
 	return strings.TrimSuffix(cwd, "/") + "/" + parent, nil
 }
 

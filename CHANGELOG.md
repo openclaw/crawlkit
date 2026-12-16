@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
+
 - Reject tree and commit objects when reading a historical file, including directories and submodule commits.
 
 - Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
