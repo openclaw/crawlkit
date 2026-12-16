@@ -745,3 +745,14 @@ func TestRecordWriterRejectsLossyNames(t *testing.T) {
 		t.Fatal("failed writes changed the previous archive")
 	}
 }
+
+func TestUnretainedBackupPathsExcludesDirectoryWithoutRetainedObjects(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "obsolete.age")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := unretainedBackupPaths(t.Context(), nil, []string{dir})
+	if err != nil || len(stale) != 0 {
+		t.Fatalf("directory selected for cleanup: %v, %v", stale, err)
+	}
+}
