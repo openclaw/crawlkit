@@ -41,6 +41,8 @@ type QueryResult struct {
 }
 
 // Open accepts literal filesystem paths, :memory:, or explicit SQLite URIs.
+// On POSIX, relative filesystem paths require a current directory that still
+// names the same directory on disk. Explicit file: URIs use SQLite path resolution.
 // On Windows, plain filesystem paths with trailing spaces or dots in a
 // component are rejected before access because Win32 can alias neighboring files.
 func Open(ctx context.Context, opts Options) (*Store, error) {
