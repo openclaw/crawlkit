@@ -51,12 +51,14 @@ func TestPublishIdentityKeepsWinner(t *testing.T) {
 	for _, winner := range profiles {
 		for _, candidate := range profiles {
 			t.Run(winner.name+"/"+candidate.name, func(t *testing.T) {
-				dir := t.TempDir()
+				base := t.TempDir()
+				dir := filepath.Join(base, "keys")
 				path := filepath.Join(dir, "winner.age")
 				survivingRecipient, err := EnsureIdentityProfile(path, winner.profile)
 				profileOK(t, err)
-				before, err := os.Stat(path)
-				profileOK(t, err)
+				// Keep a separate name for the original inode throughout publication.
+				witness := filepath.Join(base, "original.age")
+				profileOK(t, os.Link(path, witness))
 				original := profileRead(t, path)
 
 				alternate := filepath.Join(t.TempDir(), "alternate.age")
@@ -78,7 +80,9 @@ func TestPublishIdentityKeepsWinner(t *testing.T) {
 				}
 				after, err := os.Stat(path)
 				profileOK(t, err)
-				if !os.SameFile(before, after) || !bytes.Equal(original, profileRead(t, path)) {
+				originalInfo, err := os.Stat(witness)
+				profileOK(t, err)
+				if !os.SameFile(originalInfo, after) || !bytes.Equal(original, profileRead(t, path)) {
 					t.Fatal("losing publisher replaced the existing identity")
 				}
 				entries, err := os.ReadDir(dir)
