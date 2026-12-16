@@ -316,3 +316,57 @@ func TestPruneOrdinaryAttachmentChildFromRestrictedWorkingDirectory(t *testing.T
 		t.Fatalf("obsolete file: %v", err)
 	}
 }
+
+func TestPruneLinkedAttachmentDirectoryFromRestrictedWorkingDirectory(t *testing.T) {
+	for _, target := range []string{"attachments", "nested/attachments", "../attachments", ".."} {
+		t.Run(target, func(t *testing.T) {
+			root := t.TempDir()
+			parent := filepath.Join(root, "parent")
+			work := filepath.Join(parent, "work")
+			if err := os.MkdirAll(work, 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(work)
+			if err := os.MkdirAll("repo/data/nested/attachments", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir("repo/data/attachments", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir("repo/attachments", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, "repo/data/files"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("repo/data/files/keep.age", []byte("attachment"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("repo/data/stale.age", []byte("stale"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(parent, 0); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := os.Chmod(parent, 0700); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := RemoveStaleShards("repo", nil); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile("repo/data/files/keep.age"); err != nil || string(got) != "attachment" {
+				t.Fatalf("retained attachment: %q, %v", got, err)
+			}
+			got, err := os.ReadFile("repo/data/stale.age")
+			if target == ".." {
+				if err != nil || string(got) != "stale" {
+					t.Fatalf("reserved tree: %q, %v", got, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("obsolete file: %q, %v", got, err)
+			}
+		})
+	}
+}

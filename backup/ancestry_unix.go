@@ -3,48 +3,61 @@
 package backup
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
 
-// Walk from the selected directory by descriptor. A relative caller can reach
-// this directory even when no usable absolute pathname fits the platform limit.
 func directoryHasAncestor(path string, wanted os.FileInfo) (bool, error) {
+	child := filepath.Join(path, "files")
+	if entry, err := os.Lstat(child); err == nil && entry.IsDir() && os.SameFile(entry, wanted) && sameAttachmentMount(path, child) {
+		info, err := os.Stat(path)
+		return err == nil && os.SameFile(info, wanted), err
+	}
+	found, stopped, err := walkToAncestor(path, wanted)
+	if stopped != nil && errors.Is(err, os.ErrPermission) && sameAttachmentMount(path, child) {
+		// The forward walk already excluded wanted up to and including stopped.
+		// If the attachment directory reaches stopped from below, both branches
+		// are accounted for without searching the inaccessible parent.
+		if below, _, _ := walkToAncestor(child, stopped); below {
+			return false, nil
+		}
+	}
+	return found, err
+}
+
+// Walk from the selected directory by descriptor. Return the last verified
+// directory when opening its parent fails, even for a relative or deep path.
+func walkToAncestor(path string, wanted os.FileInfo) (bool, os.FileInfo, error) {
 	flags := ancestorSearchFlag | unix.O_DIRECTORY | unix.O_CLOEXEC
 	fd, err := unix.Open(path, flags, 0)
 	if err != nil {
-		return false, &os.PathError{Op: "open backup directory", Path: path, Err: err}
+		return false, nil, &os.PathError{Op: "open backup directory", Path: path, Err: err}
 	}
 	dir := os.NewFile(uintptr(fd), path)
 	defer func() { dir.Close() }()
 	info, err := dir.Stat()
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if os.SameFile(info, wanted) {
-		return true, nil
-	}
-	// The usual files directory is a child on this mount. Its identity
-	// can be established without requiring search access above the archive.
-	child := filepath.Join(path, "files")
-	if entry, err := os.Lstat(child); err == nil && entry.IsDir() && os.SameFile(entry, wanted) && sameAttachmentMount(path, child) {
-		return false, nil
+		return true, nil, nil
 	}
 	for {
 		fd, err := unix.Openat(int(dir.Fd()), "..", flags, 0)
 		if err != nil {
-			return false, &os.PathError{Op: "open parent directory", Path: path, Err: err}
+			return false, info, &os.PathError{Op: "open parent directory", Path: path, Err: err}
 		}
 		dir.Close()
 		dir = os.NewFile(uintptr(fd), "..")
 		parent, err := dir.Stat()
 		if err != nil || os.SameFile(info, parent) {
-			return false, err
+			return false, nil, err
 		}
 		if os.SameFile(parent, wanted) {
-			return true, nil
+			return true, nil, nil
 		}
 		info = parent
 	}
