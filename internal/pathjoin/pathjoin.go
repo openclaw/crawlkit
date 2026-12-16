@@ -27,6 +27,32 @@ func ResolveDir(dir string) (string, error) {
 	return dir, nil
 }
 
+// PhysicalWorkingDir returns the physical name of the current directory for
+// callers that bind relative POSIX paths before opening or creating files.
+func PhysicalWorkingDir() (string, error) {
+	cwd, err := syscall.Getwd()
+	if err != nil {
+		return "", err
+	}
+	// A removed working directory can leave Getwd reporting its former name.
+	// Verify that the name still identifies the directory held by the process.
+	current, err := os.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	named, err := os.Stat(cwd)
+	if os.IsNotExist(err) {
+		return "", syscall.ENOENT
+	}
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(current, named) {
+		return "", syscall.ENOENT
+	}
+	return cwd, nil
+}
+
 // AbsoluteDir keeps an existing directory usable after the caller changes
 // working directory. Resolve parent components before Abs cleans the path.
 func AbsoluteDir(dir string) (string, error) {

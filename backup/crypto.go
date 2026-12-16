@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -86,25 +85,9 @@ func bindIdentityParent(parent string) (string, error) {
 		return parent, nil
 	}
 	// A symlink named by PWD may change without changing the process cwd.
-	cwd, err := syscall.Getwd()
+	cwd, err := pathjoin.PhysicalWorkingDir()
 	if err != nil {
 		return "", err
-	}
-	// A removed working directory can leave Getwd reporting its former name.
-	// Never let MkdirAll recreate it or install a key in its replacement.
-	current, err := os.Stat(".")
-	if err != nil {
-		return "", err
-	}
-	named, err := os.Stat(cwd)
-	if os.IsNotExist(err) {
-		return "", syscall.ENOENT
-	}
-	if err != nil {
-		return "", err
-	}
-	if !os.SameFile(current, named) {
-		return "", syscall.ENOENT
 	}
 	return strings.TrimSuffix(cwd, "/") + "/" + parent, nil
 }

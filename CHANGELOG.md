@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse relative SQLite opens after the working directory has been removed, preserving any database at its former location.
+
 - Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
 
 - Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.

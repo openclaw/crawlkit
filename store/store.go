@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"github.com/openclaw/crawlkit/internal/sqlident"
 
 	_ "modernc.org/sqlite"
@@ -388,7 +389,7 @@ func resolveDBPath(path string) (string, error) {
 		}
 	}
 	// Bypass logical PWD so retargeting its symlink cannot redirect creation.
-	dir, err := syscall.Getwd()
+	dir, err := pathjoin.PhysicalWorkingDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
 	}
