@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Prune obsolete shards beside linked attachment directories when the working directory is accessible but its parent denies traversal.
+- Prune obsolete shards beside linked attachment directories when the working directory is accessible but its parent denies traversal, including when the attachment directory itself denies search.
 
 - Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.
 

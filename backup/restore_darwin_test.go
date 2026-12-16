@@ -318,8 +318,12 @@ func TestPruneOrdinaryAttachmentChildFromRestrictedWorkingDirectory(t *testing.T
 }
 
 func TestPruneLinkedAttachmentDirectoryFromRestrictedWorkingDirectory(t *testing.T) {
-	for _, target := range []string{"attachments", "nested/attachments", "../attachments", ".."} {
-		t.Run(target, func(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		closed bool
+	}{{"attachments", false}, {"nested/attachments", false}, {"../attachments", false}, {"..", false}, {"attachments", true}} {
+		target := tc.target
+		t.Run(fmt.Sprintf("%s/closed=%v", target, tc.closed), func(t *testing.T) {
 			root := t.TempDir()
 			parent := filepath.Join(root, "parent")
 			work := filepath.Join(parent, "work")
@@ -345,6 +349,12 @@ func TestPruneLinkedAttachmentDirectoryFromRestrictedWorkingDirectory(t *testing
 			if err := os.WriteFile("repo/data/stale.age", []byte("stale"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if tc.closed {
+				if err := os.Chmod("repo/data/files", 0); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Chmod("repo/data/files", 0700)
+			}
 			if err := os.Chmod(parent, 0); err != nil {
 				t.Fatal(err)
 			}
@@ -355,6 +365,11 @@ func TestPruneLinkedAttachmentDirectoryFromRestrictedWorkingDirectory(t *testing
 			}()
 			if err := RemoveStaleShards("repo", nil); err != nil {
 				t.Fatal(err)
+			}
+			if tc.closed {
+				if err := os.Chmod("repo/data/files", 0700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if got, err := os.ReadFile("repo/data/files/keep.age"); err != nil || string(got) != "attachment" {
 				t.Fatalf("retained attachment: %q, %v", got, err)
