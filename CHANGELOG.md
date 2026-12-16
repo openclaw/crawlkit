@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Refuse relative SQLite opens after the working directory has been removed, preserving any database at its former location.
+- On POSIX, refuse SQLite opens through ordinary relative filesystem paths after the working directory has been removed. Explicit `file:` URIs keep SQLite’s own path resolution.
 
 - Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
 
