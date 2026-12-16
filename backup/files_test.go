@@ -624,7 +624,11 @@ func TestRestoreReportsFilesPublishedBeforeFailure(t *testing.T) {
 			if mode == "local" {
 				count, err = RestoreFiles(ctx, cfg, manifest, target)
 			} else {
-				count, _, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+				var commit string
+				count, commit, err = RestoreFilesAt(ctx, cfg, opts, manifest, "HEAD", target)
+				if commit != "" {
+					t.Errorf("partial restore returned commit %q, want empty", commit)
+				}
 			}
 			if err == nil || count != 1 {
 				t.Errorf("partial restore = %d, %v; want one published file and an error", count, err)
