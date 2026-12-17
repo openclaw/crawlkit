@@ -73,19 +73,17 @@ func filterCandidates[T any](candidates []SearchCandidate[T], exclude func(T) bo
 
 func exactSearch[T any](ctx context.Context, query []float32, candidates []SearchCandidate[T], opts SearchOptions[T]) ([]SearchResult[T], error) {
 	queryNorm := Norm(query)
-	scored := make([]Scored[SearchResult[T]], 0, len(candidates))
+	scored := make([]Scored[T], 0, len(candidates))
 	for _, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// CosineSimilarity checks for zero norm while computing the score below.
-		if err := validateSearchVector(candidate.Vector, len(query), "candidate", false); err != nil {
-			if opts.InvalidVector == InvalidVectorSkip {
-				continue
-			}
-			return nil, err
-		}
 		score, err := CosineSimilarity(query, queryNorm, candidate.Vector)
+		// Non-finite coordinates propagate through the dot product and norm.
+		// Only rescan failures to report the offending coordinate or empty input.
+		if len(candidate.Vector) == 0 || !validScore(score, nil) {
+			err = validateSearchVector(candidate.Vector, len(query), "candidate", false)
+		}
 		if err != nil {
 			if opts.InvalidVector == InvalidVectorSkip {
 				continue
@@ -95,21 +93,15 @@ func exactSearch[T any](ctx context.Context, query []float32, candidates []Searc
 		if !validScore(score, opts.MinScore) {
 			continue
 		}
-		result := SearchResult[T]{Item: candidate.Item, Score: score}
-		scored = append(scored, Scored[SearchResult[T]]{Item: result, Score: score})
+		scored = append(scored, Scored[T]{Item: candidate.Item, Score: score})
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	top := TopK(scored, opts.Limit, func(left, right SearchResult[T]) bool {
-		if opts.TieLess == nil {
-			return false
-		}
-		return opts.TieLess(left.Item, right.Item)
-	})
+	top := TopK(scored, opts.Limit, opts.TieLess)
 	out := make([]SearchResult[T], len(top))
 	for i, item := range top {
-		out[i] = item.Item
+		out[i] = SearchResult[T](item)
 	}
 	return out, nil
 }

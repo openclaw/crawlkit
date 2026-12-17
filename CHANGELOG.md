@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.
+
 - Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
 
 - Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.
