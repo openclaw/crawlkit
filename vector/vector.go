@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -111,20 +112,62 @@ func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool)
 	if limit <= 0 || len(items) == 0 {
 		return nil
 	}
-	sorted := append([]Scored[T](nil), items...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if order := cmp.Compare(sorted[i].Score, sorted[j].Score); order != 0 {
-			return order > 0
+	compare := func(a, b Scored[T]) int {
+		if order := cmp.Compare(b.Score, a.Score); order != 0 || tieLess == nil {
+			return order
 		}
-		if tieLess == nil {
-			return false
+		if tieLess(a.Item, b.Item) {
+			return -1
 		}
-		return tieLess(sorted[i].Item, sorted[j].Item)
-	})
-	if len(sorted) > limit {
-		sorted = sorted[:limit]
+		if tieLess(b.Item, a.Item) {
+			return 1
+		}
+		return 0
 	}
-	return sorted
+	if limit >= len(items) {
+		out := slices.Clone(items)
+		slices.SortStableFunc(out, compare)
+		return out
+	}
+
+	// Original indexes preserve stable ties even when a heap replacement
+	// moves an earlier item past an equivalent one.
+	order := func(i, j int) int {
+		return cmp.Or(compare(items[i], items[j]), cmp.Compare(i, j))
+	}
+	best := make([]int, limit)
+	for i := range best {
+		best[i] = i
+	}
+	for i := limit/2 - 1; i >= 0; i-- {
+		siftWorstDown(best, i, order)
+	}
+	for i := limit; i < len(items); i++ {
+		if order(i, best[0]) < 0 {
+			best[0] = i
+			siftWorstDown(best, 0, order)
+		}
+	}
+	slices.SortFunc(best, order)
+	out := make([]Scored[T], limit)
+	for i, index := range best {
+		out[i] = items[index]
+	}
+	return out
+}
+
+func siftWorstDown(heap []int, parent int, order func(int, int) int) {
+	for parent < len(heap)/2 {
+		child := 2*parent + 1
+		if child+1 < len(heap) && order(heap[child+1], heap[child]) > 0 {
+			child++
+		}
+		if order(heap[parent], heap[child]) >= 0 {
+			return
+		}
+		heap[parent], heap[child] = heap[child], heap[parent]
+		parent = child
+	}
 }
 
 func ReciprocalRankFusion[T any](rankings [][]T, ids []func(T) string, weights []float64, k float64) []RRFEntry[T] {

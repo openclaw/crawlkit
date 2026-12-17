@@ -3,9 +3,11 @@ package vector
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -386,5 +388,40 @@ func TestExactSearchIncludesScaledVectorsAtUnitCutoff(t *testing.T) {
 	score, err = CosineSimilarity(query, 2*Norm(query), inputs[0])
 	if err != nil || math.Abs(score-0.5) > 1e-12 {
 		t.Fatalf("supplied query norm: %v, %v", score, err)
+	}
+}
+
+func TestSearchExactValidatesPastLimit(t *testing.T) {
+	query := make([]float32, 129)
+	query[0] = 1
+	for _, tc := range []struct {
+		value float32
+		index int
+	}{
+		{float32(math.Inf(1)), 0},
+		{float32(math.Inf(-1)), 64},
+		{float32(math.NaN()), 128},
+	} {
+		bad := slices.Clone(query)
+		bad[tc.index] = tc.value
+		candidates := []SearchCandidate[int]{{Item: 1, Vector: query}, {Item: 2, Vector: bad}, {Item: 0, Vector: query}}
+		opts := SearchOptions[int]{Limit: 1, TieLess: func(a, b int) bool { return a < b }}
+		_, err := Search(t.Context(), query, candidates, opts)
+		require.ErrorContains(t, err, fmt.Sprintf("candidate vector contains non-finite value at index %d", tc.index))
+		opts.InvalidVector = InvalidVectorSkip
+		got, err := Search(t.Context(), query, candidates, opts)
+		require.NoError(t, err)
+		require.Equal(t, []SearchResult[int]{{Item: 0, Score: 1}}, got)
+	}
+	for _, tc := range []struct {
+		vector  []float32
+		message string
+	}{
+		{nil, "candidate vector is empty"},
+		{[]float32{1}, "dimensions mismatch: got 1 want 129"},
+		{make([]float32, len(query)), "candidate vector is zero"},
+	} {
+		_, err := Search(t.Context(), query, []SearchCandidate[int]{{Vector: query}, {Vector: tc.vector}}, SearchOptions[int]{Limit: 1})
+		require.ErrorContains(t, err, tc.message)
 	}
 }
