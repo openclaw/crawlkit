@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Give routine Go module and GitHub Actions updates a seven-day Dependabot cooldown.
+
 - Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.
 
 - Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
