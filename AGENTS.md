@@ -104,6 +104,20 @@ secret-scanning and release-verification guards. Historical validation receipts
 record the tools used at the time; they do not prescribe the current workflow.
 See [Contributing](CONTRIBUTING.md#independent-review) for the handoff checklist.
 
+## Source comments
+
+Write first-party source without explanatory comments. Use clear names and control
+flow. Cover important invariants with tests.
+
+When removing source comments, preserve legal notices, shebangs, required type
+tags, compiler and tooling directives, and comments with a verified external
+consumer. Preserve runtime strings, docstrings and fixtures. Leave generated and
+vendored code intact. Remove trailing whitespace and redundant blank lines left by
+the removed comments.
+
+The store tests check that a lock wait honors its deadline and that opening with a
+finished context creates no database. [Store cancellation tests](store/cancellation_test.go)
+
 ## Shared Maintainer Skills
 
 Before Crabbox work, read [shared skill installation](.agents/skills/AGENTS.md).
