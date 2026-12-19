@@ -1,10 +1,8 @@
 module.exports = async function preflight({ github, context, version, dryRun = false }) {
-  // Match the reusable workflow's version canonicalization before any lookup.
   if (typeof version !== 'string' || version !== version.trim() || !/^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version)) {
     throw new Error('version must be SemVer, with optional leading v');
   }
   if (typeof dryRun !== 'boolean') throw new Error('dryRun must be a boolean');
-  // Dry runs build the current protected head without touching the version tag.
   if (dryRun) return;
   const tag = `v${version.replace(/^v/, '')}`;
   const requireAbsent = async (lookup, kind) => {
@@ -17,7 +15,6 @@ module.exports = async function preflight({ github, context, version, dryRun = f
     throw new Error(`${tag} already has a ${kind}; refusing to rebuild an existing release version. Use a new patch version, or reconcile the original run without rebuilding its verified payload.`);
   };
 
-  // The shared workflow verifies the fleet signature before building or publishing.
   const ref = await github.rest.git.getRef({
     ...context.repo,
     ref: `tags/${tag}`,
