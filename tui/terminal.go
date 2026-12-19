@@ -52,6 +52,8 @@ func Run(ctx context.Context, opts Options) error {
 	program := tea.NewProgram(
 		model,
 		tea.WithContext(runCtx),
+		// runCtx already owns the shutdown signals.
+		tea.WithoutSignalHandler(),
 		tea.WithInput(input),
 		tea.WithOutput(output),
 		tea.WithAltScreen(),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix a terminal browser shutdown hang when it receives an interrupt or termination signal.
+
 - Give routine Go module and GitHub Actions updates a seven-day Dependabot cooldown.
 
 - Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.
