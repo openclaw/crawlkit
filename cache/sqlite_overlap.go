@@ -10,8 +10,6 @@ import (
 	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
-// A main file must not be installed over (or removed as) a sidecar of
-// the other bundle. Reserve even absent input sidecars for their database.
 func checkSQLiteBundleNames(source, destination, name, stage string) error {
 	parent, leaf := filepath.Split(source)
 	if leaf != name+"-wal" && leaf != name+"-shm" && name != leaf+"-wal" && name != leaf+"-shm" {
@@ -27,9 +25,6 @@ func checkSQLiteBundleNames(source, destination, name, stage string) error {
 	return nil
 }
 
-// A missing input sidecar can name a future destination through a dangling
-// link. Probe each spelling in the populated staging directory so both
-// native filename aliases and optional output sidecars are accounted for.
 func checkSQLiteAbsentSidecars(source, target, staged, stage string, inputs map[string]os.FileInfo) error {
 	targetDir, _ := filepath.Split(target)
 	stageDir, _ := filepath.Split(staged)
@@ -51,8 +46,6 @@ func checkDanglingSQLiteSidecar(sidecar, stageDir, targetDir, stage string) erro
 		if err != nil && !os.IsNotExist(err) && !absentLongSidecar(path, err, stage) {
 			return err
 		}
-		// Promotion can replace an intermediate dangling symlink itself,
-		// even when its final target is outside the destination.
 		parent, leaf := filepath.Split(path)
 		if candidate, err := os.Lstat(pathjoin.Under(stageDir, leaf)); err == nil && candidate.Mode().IsRegular() {
 			candidatePath := pathjoin.Under(targetDir, leaf)
