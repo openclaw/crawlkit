@@ -262,8 +262,6 @@ func checkStableBudgets(files []*stableSource, dir string, opts StableOptions) e
 	if opts.MaxBytes <= 0 && !opts.CheckFreeSpace {
 		return nil
 	}
-	// Each stat size fits in int64, but a set of files and its headroom may
-	// exceed even uint64. Keep the exact total until the space comparison.
 	var total big.Int
 	for _, file := range files {
 		total.Add(&total, big.NewInt(file.before.Size()))
@@ -458,8 +456,6 @@ func clearDir(dir string) error {
 }
 
 func copyStableBytes(ctx context.Context, w io.Writer, src io.Reader, buf []byte, approved int64) (int64, error) {
-	// At the largest representable file size, adding the growth byte
-	// would wrap the limit and make the first read return EOF.
 	limit := approved
 	if limit < math.MaxInt64 {
 		limit++
