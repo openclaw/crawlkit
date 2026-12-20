@@ -748,7 +748,6 @@ func removePreviousBackupFiles(ctx context.Context, repo string, previous, curre
 		if err != nil {
 			return err
 		}
-		// A directory at an obsolete object name may still be in use.
 		if info.IsDir() {
 			continue
 		}
@@ -787,7 +786,6 @@ func removeStaleShards(ctx context.Context, repo string, shards []ShardEntry) er
 		return err
 	}
 	if reserved != nil && reserved.IsDir() {
-		// A link at data/files can reserve an ancestor of the walk root.
 		inside, err := directoryHasAncestor(root, reserved)
 		if err != nil || inside {
 			return err

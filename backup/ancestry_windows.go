@@ -7,8 +7,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Resolve the handle so a directory junction in the repository path is
-// traversed before parent names are inspected.
 func physicalAncestorPath(path string) (string, error) {
 	h, err := pathjoin.OpenMetadata(path, 0)
 	if err != nil {
