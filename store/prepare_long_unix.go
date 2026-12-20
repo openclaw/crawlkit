@@ -13,8 +13,6 @@ import (
 
 const dbPathFD = unix.AT_FDCWD
 
-// Select the directory using the original path, including any symlink before
-// "..". Operate on short names relative to that directory until publication.
 func prepareLongDBFile(dir, leaf string, publish dbPublisher, _ error) error {
 	fd, err := unix.Open(dir, dbSearchFlag|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {

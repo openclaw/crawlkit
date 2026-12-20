@@ -29,7 +29,6 @@ func TestOpenCreatesDatabaseAtPathLimit(t *testing.T) {
 	if err := os.Symlink("target/child", filepath.Join(dir, "long-directory-alias")); err != nil {
 		t.Fatal(err)
 	}
-	// Preserve alias/.. so lexical cleanup would create a different database.
 	path := pathLimitDBName(dir + "/long-directory-alias/..")
 	st, err := Open(t.Context(), Options{Path: path, SchemaVersion: 7})
 	if err != nil {
