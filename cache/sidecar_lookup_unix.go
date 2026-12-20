@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Confirm absence using the leaf alone. ENAMETOOLONG on a full pathname
-// can also describe a real sidecar reachable through a shorter prefix.
 func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	if !errors.Is(lookupErr, unix.ENAMETOOLONG) {
 		return false
@@ -21,7 +19,6 @@ func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	if dir == "" {
 		dir = "."
 	}
-	// A search descriptor does not require directory listing permission.
 	fd, err := unix.Open(dir, directorySearchFlag|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err == unix.EINVAL || err == unix.ENOTSUP {
 		fd, err = unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -38,9 +35,6 @@ func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	return exceedsLocalNameLimit(fd, leaf)
 }
 
-// An overlong spelling is ambiguous if Unicode normalization or case folding
-// could produce a shorter one. These pairs cover the all-ASCII multi-letter
-// folds, including ff in ffi and ffl. Keep the table checked against x/text.
 func unshortenableASCII(leaf string) bool {
 	for i := range len(leaf) {
 		if leaf[i] < ' ' || leaf[i] > '~' {

@@ -10,8 +10,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Win32 also reports ERROR_INVALID_NAME for a component longer than the
-// volume permits. That error alone can describe unrelated invalid paths.
 func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	lengthError := errors.Is(lookupErr, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(lookupErr, syscall.ENAMETOOLONG)
 	if !errors.Is(lookupErr, windows.ERROR_INVALID_NAME) && !lengthError {
@@ -27,7 +25,6 @@ func absentLongSidecar(path string, lookupErr error, _ string) bool {
 	if !lengthError {
 		return false
 	}
-	// A long complete pathname can still have a representable leaf.
 	root, err := os.OpenRoot(parent)
 	if err != nil {
 		return false

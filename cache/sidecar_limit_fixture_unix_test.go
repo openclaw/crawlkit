@@ -29,8 +29,6 @@ func mainOnlyFixtureDirs(t *testing.T) (string, string) {
 		return src, dest
 	}
 	name := strings.Repeat("x", 255)
-	// First exercise the real default volume. When it can represent both
-	// names, the positive test runs here without any length inference.
 	if _, err := os.Lstat(filepath.Join(src, name+"-wal")); errors.Is(err, os.ErrNotExist) {
 		return src, dest
 	} else if !errors.Is(err, syscall.ENAMETOOLONG) {
@@ -66,8 +64,6 @@ func mainOnlyFixtureDirs(t *testing.T) (string, string) {
 			t.Fatalf("unexpected destination entries: %v, %v", entries, err)
 		}
 	}
-	// Still run all success assertions, including named-only directories,
-	// on a local temporary filesystem with an independently reported limit.
 	base := "/dev/shm"
 	if runtime.GOOS == "darwin" {
 		base = "/private/tmp"
