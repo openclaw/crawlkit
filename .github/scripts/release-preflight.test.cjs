@@ -10,7 +10,6 @@ function fixture({ tag = () => ({ data: { object: { type: 'tag', sha: 'b'.repeat
   const calls = [];
   return {
     calls,
-    // Only read endpoints exist: mutations are never part of preflight.
     github: { rest: {
       git: {
         getRef: async (args) => { calls.push(['tag', args]); return tag(); },
@@ -21,7 +20,7 @@ function fixture({ tag = () => ({ data: { object: { type: 'tag', sha: 'b'.repeat
   };
 }
 
-for (const version of ['0.14.8', 'v0.14.8', '0.14.8-rc.1', 'v0.14.8+build.1']) {
+for (const version of ['0.14.8', 'v0.14.8', '0.14.8-rc.1', 'v0.14.8+build.1', 'v0.14.8-rc.1+build.2']) {
   test(`annotated ${version} at the workflow commit reaches signature verification`, async () => {
     const { github, calls } = fixture();
     await preflight({ github, context, version });
