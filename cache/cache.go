@@ -96,9 +96,6 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	return Snapshot{SourcePath: opts.SourcePath, Path: target, SizeBytes: copied, CreatedAt: createdAt}, nil
 }
 
-// Preserve the historical spelling when it reaches every published entry
-// through the selected directory. A neighboring link can read the same bytes
-// but unlink a different entry, and a deep alias may only fit without cleaning.
 func reportedCaptureDir(dir string, names []string) string {
 	if !pathjoin.HasPOSIXParent(dir) {
 		return dir
