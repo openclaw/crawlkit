@@ -155,8 +155,6 @@ func (c *Client) doRequest(ctx context.Context, req *http.Request, hasBody bool,
 	return nil
 }
 
-// sendRequest retains the same credential policy for JSON and streaming reads.
-// The caller owns a successful response body.
 func (c *Client) sendRequest(ctx context.Context, req *http.Request, hasBody, auth, credentials bool) (*http.Response, error) {
 	if req.URL.User != nil || req.Header.Get("Authorization") != "" {
 		credentials = true
@@ -181,7 +179,6 @@ func (c *Client) sendRequest(ctx context.Context, req *http.Request, hasBody, au
 	}
 	httpClient := c.httpClient
 	if credentials {
-		// Keep the caller's client reusable; this policy belongs to this request.
 		client := *httpClient
 		policy := client.CheckRedirect
 		origin := *req.URL
@@ -202,7 +199,6 @@ func (c *Client) sendRequest(ctx context.Context, req *http.Request, hasBody, au
 			} else if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			// A caller policy can modify next.URL as well as accept or reject it.
 			return checkOrigin(next)
 		}
 		httpClient = &client

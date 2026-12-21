@@ -330,7 +330,6 @@ func (c *Client) uploadPreservationFile(ctx context.Context, m PreservationManif
 				continue
 			}
 		}
-		// The receiver verifies the same chunk digest before acknowledging the upload.
 		body := io.NewSectionReader(f, start, chunk.Size)
 		resp, err := c.preservationRequest(ctx, m.App, m.Archive, "preservation-chunk", url.Values{"sha256": {chunk.SHA256}}, body)
 		if err != nil {
@@ -420,7 +419,6 @@ func (c *Client) preservationRequest(ctx context.Context, app, archive, action s
 	if section, ok := body.(*io.SectionReader); ok {
 		file, start, size := section.Outer()
 		req.ContentLength = size
-		// Reopen the same range if the HTTP client follows a 307 or 308 redirect.
 		req.GetBody = func() (io.ReadCloser, error) {
 			return io.NopCloser(io.NewSectionReader(file, start, size)), nil
 		}
