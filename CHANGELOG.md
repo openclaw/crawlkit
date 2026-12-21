@@ -2,129 +2,33 @@
 
 ## Unreleased
 
-- Return an error instead of panicking when validating a chunk or completion against a nil GitHub or Slack seed plan.
+## 0.20.0 - 2026-12-21
 
-- Give routine Go module and GitHub Actions updates a seven-day Dependabot cooldown.
+**Highlights:** Opt in to hybrid encryption for new backups and apply SQLite schema migrations atomically. Go 1.27.5 fixes four reachable standard library vulnerabilities.
 
-- Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.
+- Add opt-in hybrid backup encryption with `backup.CryptoProfileHybrid` for new archives. Classic backups remain the default, and existing archives keep their original recovery keys. Thanks @joshavant (#298).
 
-- Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
+- Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.
 
-- Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.
+- Build and validate with Go 1.27.5 to resolve four reachable standard-library vulnerabilities; refresh supporting Go dependencies while retaining the Go 1.27.0 minimum and SQLite's libc version. Thanks @dependabot.
 
-- Use the native Windows entry spelling during SQLite capture rollback when the destination directory cannot be listed. Report when the previous spelling could not be recovered.
+### Backups and restores
 
-- On other POSIX systems, capture a main-only SQLite bundle when a complete directory listing accounts for every entry, including the capture’s own staging directory.
+- Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten. Restore also rejects ambiguous Win32 path components before creating them.
 
-- Keep a short, usable path for stable cache copies when resolving the staging directory would exceed a filesystem path limit or require additional metadata access.
+- Report how many files an interrupted local or historical backup restore already replaced.
 
-- Create SQLite databases on Darwin and Linux when the requested path fits but the temporary filename exceeds the path limit.
+- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names. Each candidate ciphertext is checked once per expected digest and length during a locked refresh.
 
-- Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.
+- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases, including when it resolves to the data root. Obsolete ciphertext names that have become directories survive cleanup. Pruning preserves the links and payload needed to read retained records and published attachments and unlinks unrelated stale links, including cycles. Repeated hints that resolve to one directory entry fill a single shard slot. Distinct hard-link names remain eligible independently.
 
-- Capture main-only SQLite databases on APFS, HFS and supported local Linux filesystems when the spelling and component limit rule out an optional sidecar.
+- Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component. If the selected key is missing and a key file exists at the earlier home-relative location, the error identifies its path. If both files exist, the selected key wins. Configure the previous key’s explicit path to recover archives encrypted to its recipient.
 
-- Capture SQLite bundles whose member names fit the filesystem but leave no room for a staging suffix.
-
-- Distinguish folded spellings of independent SQLite directory links on APFS.
-
-- Preserve directory links used by SQLite captures when the linked directory restricts metadata access.
-
-- Restore SQLite sidecar links under their requested names when an unlistable directory cannot identify the old spelling.
-
-- Preserve later links in the source path when a SQLite capture encounters independent hard links.
-
-- Allow SQLite captures through a separate hard link to a directory symlink being replaced.
-
-- Stage SQLite copies through the selected directory spelling and return paths that can reopen every captured bundle member and the previous files retained after a failed rollback.
-
-- Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory. Protect source entries reached through file links or alternate spellings, including WAL and SHM names that do not yet exist.
-
-- Keep cache directories usable when a parent permits traversal but restricts metadata lookups.
-
-- Stop snapshot export before the next filter or row encoder when a filter cancels its context.
-
-- Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
-
-- Prune obsolete shards beside linked attachment directories when the working directory is accessible but its parent denies traversal, including when the attachment directory itself denies search.
-
-- Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.
-
-- Preserve the record directory when the reserved attachment directory links to one of its ancestors. Pruning beside an ordinary attachment directory also works from a working directory whose parent denies traversal.
-
-- Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.
-
-- Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
-
-- Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
-
-- Report filesystem errors when checking mirror repository metadata before starting a clone or initializing a repository.
-
-- Reject tree and commit objects when reading a historical file, including directories and submodule commits.
-
-- Preserve the previous snapshot when manifest text contains invalid UTF-8 that would change a name, path, or map key during JSON encoding.
-
-- On POSIX, refuse SQLite opens through ordinary relative filesystem paths after the working directory has been removed. Explicit `file:` URIs keep SQLite’s own path resolution.
-
-- Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
-
-- Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.
-
-- Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction. Reject resolved targets whose trailing spaces or dots would redirect SQLite to a neighboring file.
-
-- Capture a Windows SQLite main file at the filename limit when its optional WAL and SHM names exceed the volume’s component limit, including in directories that permit named access only.
-
-- Check the current spelling of existing Windows restore destinations after a case-only rename and permit restores into newly created children when listing the parent is denied.
-
-- Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name, including in long archive paths.
-
-- Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
-
-- Report errors reading the selected branch's tracking configuration during mirror pull and preserve exact remote names.
-
-- Preserve local commits when Git branch lookup fails during mirror pull.
-
-- Remove SQLite sidecars from the selected mirror directory when the path traverses a symlink followed by a parent component.
-
-- Report cancellation and Git lookup failures during write sync before an archive branch can be mistaken for a local-only branch.
-
-- Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
-
-- Report errors closing the compressed SQLite bundle before hashing or returning staged parts.
-
-- Keep staged SQLite bundles and their parts readable by the owner under restrictive process umasks.
-
-- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change, including when started from a symlinked working directory.
-
-- Keep stable copies and cleanup reachable after changing the working directory or retargeting the input directory alias when the physical stage path is available.
-
-- Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
-
-- Preserve owner access to stable cache copies when the process umask masks owner permissions.
-
-- Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
-
-- Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
-
-- Honor cancellation during sidecar selection before replacing or pruning the selected file.
-
-- Sync sidecars whose filenames occupy the filesystem’s full component length.
-
-- Keep newly generated backup identities readable by their owner under restrictive umasks.
-
-- Preserve owner access to snapshot manifests, table shards, and managed sidecars published under restrictive umasks.
-
-- Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
-
-- Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
-
-- Report launchd paths that cannot be represented in a plist before installing the schedule.
-
-- Create the cron log directory on the first scheduled run so a fresh configuration starts successfully.
-
-- Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Floating menus stay within the resized content area, and clicks select the item on the displayed row. Mouse events on those lines leave the active pane and selection unchanged.
+- Refresh row counts and table names when a backup reuses a verified encrypted shard.
 
 - Reject backup names and manifest fields that JSON would change during encoding, preserving existing archives on invalid UTF-8 input.
+
+- Reject backup file names containing invalid UTF-8 or NUL before publishing an index that cannot restore the original path.
 
 - Reject shard paths containing NUL during backup preflight, before any earlier attachment is restored.
 
@@ -132,39 +36,9 @@
 
 - Restore attachments whose destination name occupies the filesystem’s full component length.
 
-- Keep published backup ciphertext readable when a refresh reuses it through another filesystem spelling. Manual pruning also preserves retained shards and the reserved attachments directory through filesystem aliases, including when it resolves to the data root. Obsolete ciphertext names that have become directories survive cleanup. Pruning preserves the links and payload needed to read retained records and published attachments and unlinks unrelated stale links, including cycles. Repeated hints that resolve to one directory entry fill a single shard slot. Distinct hard-link names remain eligible independently.
+- Check the current spelling of existing Windows restore destinations after a case-only rename and permit restores into newly created children when listing the parent is denied.
 
-- Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
-
-- Reuse distinct healthy ciphertexts when backup records share a logical path. Refresh preserves unchanged classic and hybrid backups, including archives with both legacy and generated shard names. Each candidate ciphertext is checked once per expected digest and length during a locked refresh.
-
-- Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
-
-- Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.
-
-- Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
-
-- Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
-
-- Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
-
-- Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
-
-- Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.
-
-- Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.
-
-- Sync the checked-out archive branch when a local tag has the same name.
-
-- Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
-
-- Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
-
-- Preserve caller-owned logging attributes when a progress tracker reports a failure.
-
-- Create and reopen backup identities in the selected POSIX directory when absolute or home-relative paths include a symlink before a parent component. If the selected key is missing and a key file exists at the earlier home-relative location, the error identifies its path. If both files exist, the selected key wins. Configure the previous key’s explicit path to recover archives encrypted to its recipient.
-
-- Refresh row counts and table names when a backup reuses a verified encrypted shard.
+- Restore through an exactly named existing macOS directory when its parent allows named access but denies directory listing.
 
 - Restore backup files into the selected POSIX destination when its path contains a symlink followed by a parent component.
 
@@ -172,72 +46,51 @@
 
 - Collect backup files from the selected POSIX source directory when a symlink precedes a parent component.
 
-- Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
+- Refuse to create a relative backup identity when the working directory has been removed and its former path is missing or points to a replacement.
 
-- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy. Report the stage path when failed-capture cleanup also fails.
+- Keep newly generated backup identities readable by their owner under restrictive umasks.
 
-- Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
+- Keep newly published backup shards readable by their owner when the process umask masks owner permissions.
 
-- Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
+- Preserve the retained Windows backup entry when an obsolete hard link points to the same ciphertext under another name, including in long archive paths.
 
-- Support long file and SQLite capture names, including main-only SQLite captures at the filesystem’s filename limit.
+- Preserve the record directory when the reserved attachment directory links to one of its ancestors. Pruning beside an ordinary attachment directory also works from a working directory whose parent denies traversal.
 
-- Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. With an unreadable destination directory, use the stored name on macOS and report any unavailable spelling during recovery.
+- Prune obsolete shards beside linked attachment directories when the working directory is accessible but its parent denies traversal, including when the attachment directory itself denies search.
 
-- Preserve the directories selected by sidecar SourceDir and RootDir when an absolute or relative path traverses a symlink before a parent component.
+- Prune obsolete hard links to symlinks independently when an APFS backup uses an alternate spelling for the retained link.
 
-- Use the selected POSIX pack directory for snapshot manifests, shards and the persistent writer lock when a symlink precedes a parent component.
+### Archive browser and scheduled jobs
 
-- Keep file captures, stable copies and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.
+- Keep the selected row on unchanged TUI refreshes and report changes to row details, tags and fields.
 
-- Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
+- Keep the archive browser status and keyboard controls visible when the terminal gets shorter or the title or status spans multiple lines. Floating menus stay within the resized content area, and clicks select the item on the displayed row. Mouse events on those lines leave the active pane and selection unchanged.
 
-- Leave a missing config directory untouched when its TOML values cannot be encoded.
-
-- Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
-
-- Add `store.Store.Migrate` to commit SQLite schema changes and their version together. Concurrent migrators recheck the version after reserving the writer.
-
-- Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
-
-- Expire sync cursors past the maximum representable duration while keeping the exact age boundary fresh.
-
-- Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
-
-- Require mapped sync-state fields to name distinct, explicitly declared columns. Use the declared INTEGER PRIMARY KEY name for a rowid-backed key. Explicit columns named rowid, oid, or _rowid_ continue to work.
 - Choose consistent archive browser field values when multiple source keys clean to the same display name. Prefer an exact key before alternate spellings.
+
 - Preserve complete Unicode characters when shortening long machine identifiers in archive browser titles.
-- Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
-- Open relative database paths against the physical working directory selected at open, including later pooled and read-only connections. Reject directory-only spellings before creating filesystem entries.
-- Publish complete release-cache records by rename under the selected cache directory. Preserve literal POSIX directory spelling, skip ambiguous trailing spaces or dots in Windows directory components, and leave existing readers on their previous record.
 
-- Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
+- Recognize legacy crawler executables with case-insensitive Windows `.exe` suffixes during discovery. Thanks @SebTardif.
 
-- Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
+- Run each distinct repository once per scheduled job, preserving its first configured position.
 
-- Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
+- Select the latest job status by finish time across fractional seconds and UTC offsets in both text and JSON output.
 
-- Preserve the selected POSIX directory when deriving config, database, cache, log and share paths from a base containing a symlink followed by `..`.
+- Record a job failure for an invalid automatic interval before executing its command. Explicit named runs still bypass scheduling. Text output and log lookup show the recorded diagnostic when a job fails before opening its log, including failures recorded by older versions.
 
-- Recognize wrapped and joined pointer forms of output usage errors.
+- Preserve scheduler finish-time precision so automatic jobs wait their full interval. Use elapsed time for reported durations when the system clock changes.
 
-- Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
+- Create the cron log directory on the first scheduled run so a fresh configuration starts successfully.
 
-- Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
+- Report launchd paths that cannot be represented in a plist before installing the schedule.
 
-- Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
+- Refuse scheduler plans whose executable, configuration or emitted log path contains a NUL byte.
 
-- Reject extra documents and malformed trailing data in embedding responses, preserve response-body read failures, and scan trailing whitespace in one pass.
+### Search and embeddings
 
-- Report an embedding conversion error when a finite response coordinate overflows the binary32 vector representation.
+- Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.
 
-- Reject null embedding coordinates from compatible and Ollama responses before they can become zero-valued vector entries.
-
-- Keep exhausted worker claims terminal when the persisted attempt count reaches the largest supported integer and preserve that count during the terminal write.
-
-- Preserve queue context values while releasing worker claims after persistence failures or cancellation. A cancellation during release shares the cleanup deadline with the remaining claims.
-
-- Retry a typed-nil worker failure as an unclassified handler error and preserve non-nil classifications in joined errors.
+- Preserve unit cosine scores for proportional embeddings so exact vector search includes positive rescalings at a cutoff of one.
 
 - Keep finite cosine scores in range and return an exact unit score when searching for the query vector itself.
 
@@ -245,33 +98,173 @@
 
 - Reject incomplete TurboVec bridge responses and repeated result arrays before a missing index or score can select the wrong candidate.
 
-- Record a job failure for an invalid automatic interval before executing its command. Explicit named runs still bypass scheduling. Text output and log lookup show the recorded diagnostic when a job fails before opening its log, including failures recorded by older versions.
+- Reject null embedding coordinates from compatible and Ollama responses before they can become zero-valued vector entries.
 
-- Run each distinct repository once per scheduled job, preserving its first configured position.
+- Reject repeated model, vector, and index fields in embedding responses before values from separate entries can be combined.
 
-- Preserve scheduler finish-time precision so automatic jobs wait their full interval. Use elapsed time for reported durations when the system clock changes.
+- Reject extra documents and malformed trailing data in embedding responses, preserve response-body read failures, and scan trailing whitespace in one pass.
 
-- Select the latest job status by finish time across fractional seconds and UTC offsets in both text and JSON output.
+- Report an embedding conversion error when a finite response coordinate overflows the binary32 vector representation.
 
-- Reject repeated SQLite tables in snapshot export requests before writing a pack.
+- Allow NUL separators in quoted SQLite FTS5 search phrases and terms.
 
-- Reject repeated JSON fields in snapshot rows before callbacks receive values with earlier fields silently discarded.
+- Preserve non-UTF-8 literal bytes when escaping SQLite LIKE patterns.
+
+### SQLite stores and sync state
+
+- Keep concurrent schema version updates from overwriting a newer version with an older one.
+
+- Read and update the schema version in the main SQLite database, including existing migration tables with mixed-case names. A same-named temporary table can no longer hide the persistent version.
+
+- Check the stored schema version before applying an older schema even when applications override the SQLite NOCASE collation.
+
+- Open read-only `:memory:` stores as anonymous SQLite databases without looking for a file on disk.
+
+- Open relative database paths against the physical working directory selected at open, including later pooled and read-only connections. Reject directory-only spellings before creating filesystem entries.
+
+- Create SQLite parent directories at their filesystem-resolved location when a symlink precedes `..` in the requested path.
+
+- Create SQLite databases on Darwin and Linux when the requested path fits but the temporary filename exceeds the path limit.
+
+- Reject literal NUL bytes in SQLite paths and URIs before opening a truncated database filename.
+
+- Bind relative SQLite database paths to the physical Windows directory when the working directory is a junction. Reject resolved targets whose trailing spaces or dots would redirect SQLite to a neighboring file.
+
+- On POSIX, refuse SQLite opens through ordinary relative filesystem paths after the working directory has been removed. Explicit `file:` URIs keep SQLite’s own path resolution.
+
+- Preserve the previous sync cursor when its replacement timestamp falls outside the RFC3339 range after conversion to UTC.
+
+- Expire sync cursors past the maximum representable duration while keeping the exact age boundary fresh.
+
+- Report missing columns in mapped sync-state reads instead of returning a column name as the cursor.
+
+- Require mapped sync-state fields to name distinct, explicitly declared columns. Use the declared INTEGER PRIMARY KEY name for a rowid-backed key. Explicit columns named rowid, oid, or _rowid_ continue to work.
+
+- Create sync state indexes in the persistent SQLite database when a connection has a temporary table with the same name.
+
+### Snapshot imports, exports and sidecars
+
+- Preserve the previous snapshot when manifest text contains invalid UTF-8 that would change a name, path, or map key during JSON encoding.
+
+- Reject malformed Unicode in snapshot manifests before import can select a different table or shard.
 
 - Reject snapshot manifests that give one SQLite table multiple logical names before a generic import can replace its rows.
 
 - Reject snapshot rows that supply multiple values for one SQLite column through differently cased keys.
 
-- Reject malformed Unicode in snapshot manifests before import can select a different table or shard.
+- Reject repeated JSON fields in snapshot rows before callbacks receive values with earlier fields silently discarded.
 
-- Create the selected database parent when its path traverses a symlink followed by `..`.
+- Reject repeated SQLite tables in snapshot export requests before writing a pack.
 
-- Resolve explicit configuration flags and environment overrides without a home directory when the supplied path does not require home expansion.
+- Return errors for unsupported SQLite identifiers in snapshot exports and imports, allowing failed imports to roll back normally.
 
-- Keep the preferred archive or configuration path when it is inaccessible or is a dangling symlink. Legacy fallback applies only to missing entries.
+- Stop full and incremental snapshot imports when a row filter cancels the context, before passing that row to a writer.
 
-- Apply runtime directory and database defaults to whitespace-only paths on the first configuration load.
+- Stop snapshot export before the next filter or row encoder when a filter cancels its context.
 
-- Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
+- Allow incremental snapshot imports when an application table or view uses SQLite’s foreign-key metadata function name.
+
+- Match SQLite snapshot import targets and dependencies by SQLite identifier rules when applications customize text collations.
+
+- Plan snapshot imports in the declared shard read order when fingerprint entries arrive in a different order.
+
+- Report the first removed table in previous manifest order when a snapshot import needs a full refresh.
+
+- Preserve the caller’s table-name slice when a full snapshot import uses the default deletion list.
+
+- Detect overlapping sidecar trees when the filesystem accepts different spellings of the same directory.
+
+- Honor cancellation during sidecar selection before replacing or pruning the selected file.
+
+- Refuse to sync snapshot sidecars from a removed POSIX working directory when its former name points at another tree. Existing packed sidecars survive the refusal.
+
+- Sync sidecars whose filenames occupy the filesystem’s full component length.
+
+- Preserve the directories selected by sidecar SourceDir and RootDir when an absolute or relative path traverses a symlink before a parent component.
+
+- Use the selected POSIX pack directory for snapshot manifests, shards and the persistent writer lock when a symlink precedes a parent component.
+
+- Preserve owner access to snapshot manifests, table shards, and managed sidecars published under restrictive umasks.
+
+### Git mirrors and history
+
+- Preserve local commits when Git branch lookup fails during mirror pull.
+
+- Report cancellation and Git lookup failures during write sync before an archive branch can be mistaken for a local-only branch.
+
+- Preserve archive bytes and commit IDs when Git writes trace output or warnings during a successful mirror read.
+
+- Sync the checked-out archive branch when a local tag has the same name.
+
+- Preserve complete Git tag names containing Unicode whitespace when listing archive history and retargeting local tags after a rebase.
+
+- Resolve mirror history and write tags in the requested repository when a calling Git hook supplies its own repository and index paths.
+
+- Treat the requested root as a literal path when listing files in a historical mirror.
+
+- Reject tree and commit objects when reading a historical file, including directories and submodule commits.
+
+- Report errors reading the selected branch's tracking configuration during mirror pull and preserve exact remote names.
+
+- Keep mirrors local-only when a differently named remote contains the word origin after a Unicode space.
+
+- Report filesystem errors when checking mirror repository metadata before starting a clone or initializing a repository.
+
+- Open and create POSIX mirrors in the selected directory when a symlink precedes a parent path component.
+
+- Remove SQLite sidecars from the selected mirror directory when the path traverses a symlink followed by a parent component.
+
+### Cache copies and SQLite capture
+
+- Refuse SQLite captures whose main filename is the other bundle’s WAL or SHM name in the same directory. Protect source entries reached through file links or alternate spellings, including WAL and SHM names that do not yet exist.
+
+- Preserve SQLite data when a long spelling prevents checking for an existing WAL on a normalizing or case-folding filesystem. Retain an ambiguous lookup error when the filesystem cannot establish its component limit.
+
+- Support long file and SQLite capture names, including main-only SQLite captures at the filesystem’s filename limit.
+
+- Capture SQLite bundles whose member names fit the filesystem but leave no room for a staging suffix.
+
+- Capture a Windows SQLite main file at the filename limit when its optional WAL and SHM names exceed the volume’s component limit, including in directories that permit named access only.
+
+- Capture main-only SQLite databases on APFS, HFS and supported local Linux filesystems when the spelling and component limit rule out an optional sidecar.
+
+- On other POSIX systems, capture a main-only SQLite bundle when a complete directory listing accounts for every entry, including the capture’s own staging directory.
+
+- Restore the original directory-entry spelling when a SQLite bundle replacement rolls back on a case-insensitive or normalizing filesystem. With an unreadable destination directory, use the stored name on macOS and report any unavailable spelling during recovery.
+
+- Use the native Windows entry spelling during SQLite capture rollback when the destination directory cannot be listed. Report when the previous spelling could not be recovered.
+
+- Restore SQLite sidecar links under their requested names when an unlistable directory cannot identify the old spelling.
+
+- Stage SQLite copies through the selected directory spelling and return paths that can reopen every captured bundle member and the previous files retained after a failed rollback.
+
+- Clean up SQLite capture staging in a write/search-only destination after publication or a failed copy. Report the stage path when failed-capture cleanup also fails.
+
+- Distinguish folded spellings of independent SQLite directory links on APFS.
+
+- Preserve directory links used by SQLite captures when the linked directory restricts metadata access.
+
+- Preserve later links in the source path when a SQLite capture encounters independent hard links.
+
+- Allow SQLite captures through a separate hard link to a directory symlink being replaced.
+
+- Keep file captures, stable copies and SQLite bundles in the selected directory when its POSIX path traverses a symlink before a parent component.
+
+- Keep stable copies and cleanup reachable after changing the working directory or retargeting the input directory alias when the physical stage path is available.
+
+- Identify the last file that changed when a stable multi-file cache copy exhausts its retries.
+
+- Enforce stable cache copy size and free-space limits when several source files exceed the signed or unsigned byte-count range.
+
+- Keep stable cache copies readable when the source reports the maximum signed 64-bit file size.
+
+- Keep a short, usable path for stable cache copies when resolving the staging directory would exceed a filesystem path limit or require additional metadata access.
+
+- Keep cache directories usable when a parent permits traversal but restricts metadata lookups.
+
+- Preserve owner access to stable cache copies when the process umask masks owner permissions.
+
+### Preservation, SQLite bundles and background workers
 
 - Reject Unix FIFOs supplied as preservation sources without waiting for a writer during planning or upload.
 
@@ -279,23 +272,59 @@
 
 - Keep acknowledged preservation manifest receipts independent of later changes to the caller’s upload plan.
 
-- Keep concurrent schema version updates from overwriting a newer version with an older one.
+- Return an error instead of panicking when validating a chunk or completion against a nil GitHub or Slack seed plan.
 
-- Stop a backup restore when the destination filesystem resolves a requested name to a differently named entry, preserving files that would otherwise be overwritten. Restore also rejects ambiguous Win32 path components before creating them.
+- Report errors closing the compressed SQLite bundle before hashing or returning staged parts.
 
-- Report how many files an interrupted local or historical backup restore already replaced.
+- Keep SQLite bundle parts and cleanup anchored to the selected work directory after a working directory change, including when started from a symlinked working directory.
 
-- Reject backup file names containing invalid UTF-8 or NUL before publishing an index that cannot restore the original path.
+- Keep staged SQLite bundles and their parts readable by the owner under restrictive process umasks.
 
-- Return errors for unsupported SQLite identifiers in snapshot exports and imports, allowing failed imports to roll back normally.
+- Preserve the counts in built SQLite bundle manifests when callers reuse or edit their build options.
 
-- Treat the requested root as a literal path when listing files in a historical mirror.
+- Encode a zero-value Go JSON number as `0` in SQLite bundle metadata.
 
-- Preserve archive bytes and commit IDs when Git writes trace output or warnings during a successful mirror read.
+- Accept finite SQLite bundle metadata arrays built from overlapping Go slices.
 
-- Recognize legacy crawler executables with case-insensitive Windows `.exe` suffixes during discovery. Thanks @SebTardif.
+- Keep exhausted worker claims terminal when the persisted attempt count reaches the largest supported integer and preserve that count during the terminal write.
 
-- Build and validate with Go 1.27.5 to resolve four reachable standard-library vulnerabilities; refresh supporting Go dependencies while retaining the Go 1.27.0 minimum and SQLite's libc version. Thanks @dependabot.
+- Preserve queue context values while releasing worker claims after persistence failures or cancellation. A cancellation during release shares the cleanup deadline with the remaining claims.
+
+- Retry a typed-nil worker failure as an unclassified handler error and preserve non-nil classifications in joined errors.
+
+### Configuration, output and update checks
+
+- Preserve existing TOML configuration when its replacement exceeds the Unix process file-size limit.
+
+- Keep the preferred archive or configuration path when it is inaccessible or is a dangling symlink. Legacy fallback applies only to missing entries.
+
+- Resolve explicit configuration flags and environment overrides without a home directory when the supplied path does not require home expansion.
+
+- Apply runtime directory and database defaults to whitespace-only paths on the first configuration load.
+
+- Preserve the selected POSIX directory when deriving config, database, cache, log and share paths from a base containing a symlink followed by `..`.
+
+- Create the selected database parent when its path traverses a symlink followed by `..`.
+
+- Reject config writes to named pipes without waiting for a reader or changing the pipe permissions.
+
+- Leave a missing config directory untouched when its TOML values cannot be encoded.
+
+- Recognize wrapped and joined pointer forms of output usage errors.
+
+- Saturate progress counters at their total or the largest representable count when a positive increment would overflow.
+
+- Preserve caller-owned logging attributes when a progress tracker reports a failure.
+
+- Compare numeric release components of any length and order numeric prerelease identifiers before identifiers containing hyphens or letters.
+
+- Refresh release metadata when the API or repository changes, including the first check after upgrading a cache record without source information.
+
+- Publish complete release-cache records by rename under the selected cache directory. Preserve literal POSIX directory spelling, skip ambiguous trailing spaces or dots in Windows directory components, and leave existing readers on their previous record.
+
+- Skip the release-check disk cache when the app or fallback repository name does not form a local filename.
+
+- Give routine Go module and GitHub Actions updates a seven-day Dependabot cooldown.
 
 ## 0.19.1 - 2026-12-05
 
