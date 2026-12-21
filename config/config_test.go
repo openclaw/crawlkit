@@ -509,6 +509,15 @@ func TestLegacyFallbackPreservesInaccessiblePreferredPath(t *testing.T) {
 	if err != nil || path != preferred.ConfigPath {
 		t.Fatalf("resolved %q, %v", path, err)
 	}
+	t.Run("symlink loop in preferred parent", func(t *testing.T) {
+		child := filepath.Join(preferred.ConfigPath, "child")
+		if _, err := os.Lstat(child); err == nil || os.IsNotExist(err) {
+			t.Fatalf("lstat %q = %v, want a lookup error from the symlink loop", child, err)
+		}
+		if got := preferExistingPath(child, legacy.ConfigPath); got != child {
+			t.Fatalf("preferred path = %q, want %q", got, child)
+		}
+	})
 }
 
 func TestAbsoluteConfigOverridesDoNotRequireHome(t *testing.T) {

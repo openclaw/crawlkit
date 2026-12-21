@@ -268,8 +268,6 @@ func (a App) withExistingLegacyPaths(paths Paths) Paths {
 }
 
 func preferExistingPath(preferred, legacy string) string {
-	// Keep an existing symlink or an inaccessible preferred location. Only
-	// a missing entry allows fallback to a usable legacy target.
 	if _, err := os.Lstat(preferred); os.IsNotExist(err) {
 		if _, err := os.Stat(legacy); err == nil {
 			return legacy
@@ -369,7 +367,6 @@ func expandHome(path string) (string, error) {
 	if path == "~" {
 		return home, nil
 	}
-	// Let the filesystem resolve symlinks before any subsequent "..".
 	if !os.IsPathSeparator(home[len(home)-1]) {
 		home += string(filepath.Separator)
 	}
