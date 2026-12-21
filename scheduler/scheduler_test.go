@@ -398,7 +398,6 @@ func TestHistoryRejectsCorruptFinalRecord(t *testing.T) {
 }
 
 func TestHistoryRecoversEveryPartialRecordPrefix(t *testing.T) {
-	// Every interrupted byte boundary of a normal encoded record is recoverable.
 	line, err := json.Marshal(RunRecord{ID: "partial", Job: "café", Status: "success"})
 	if err != nil {
 		t.Fatal(err)

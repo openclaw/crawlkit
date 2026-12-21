@@ -293,7 +293,6 @@ func acquireLock(path string) (func(), error) {
 			return fail(fmt.Errorf("legacy or ambiguous crawlctl lock %s: stop all old runners and archive the old lock before upgrading", path))
 		}
 	}
-	// PID and timestamp are diagnostics only. The held OS lock owns exclusion.
 	data := []byte(fmt.Sprintf("%spid=%d\nstarted_at=%s\n", protocol, os.Getpid(), time.Now().UTC().Format(time.RFC3339)))
 	if _, err := lock.File.WriteAt(data, 0); err != nil {
 		return fail(err)
