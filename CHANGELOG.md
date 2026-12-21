@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Development: use the tiny AWS Crabbox class and automatic root disk sizing for routine checks.
+
 ## 0.20.0 - 2026-12-21
 
 **Highlights:** Opt in to hybrid encryption for new backups and apply SQLite schema migrations atomically. Go 1.27.5 fixes four reachable standard library vulnerabilities.
