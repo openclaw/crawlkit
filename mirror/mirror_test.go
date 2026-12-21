@@ -1553,7 +1553,6 @@ func TestHistoryPreservesWhitespacePaths(t *testing.T) {
 	}
 	names := []string{"note.txt", " note.txt"}
 	if runtime.GOOS != "windows" {
-		// Win32 aliases trailing spaces instead of storing distinct filenames.
 		names = append(names, "note.txt ", " ")
 	}
 	for _, name := range names {
@@ -1657,7 +1656,6 @@ func TestReadFileAtRequiresBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Build both link types in the index so the fixture also works on Windows.
 	if err := run(ctx, opts.RepoPath, "git", "update-index", "--add",
 		"--cacheinfo", "120000,"+strings.TrimSpace(blob)+",link",
 		"--cacheinfo", "160000,"+head+",module"); err != nil {
