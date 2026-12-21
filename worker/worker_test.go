@@ -774,7 +774,11 @@ func TestJoinedTypedNilPreservesLaterFailure(t *testing.T) {
 	q := newQueue(t)
 	q.put(t, "a", "1", "input", Fresh)
 	var empty *Failure
-	err := fmt.Errorf("handler: %w", errors.Join(empty, &Failure{Code: "bad_input", Permanent: true}))
+	err := fmt.Errorf("handler: %w", errors.Join(
+		empty,
+		fmt.Errorf("first branch: %w", &Failure{Code: "bad_input", Permanent: true}),
+		&Failure{Code: "later_failure", Permanent: true},
+	))
 	r, _ := run(t, q, func(context.Context, []Job[string]) ([]string, error) { return nil, err }, fastOpts())
 	eventually(t, func() bool { return r.Status().Failed == 1 })
 	if s := r.Status(); s.Retried != 0 || s.LastError != "bad_input" {

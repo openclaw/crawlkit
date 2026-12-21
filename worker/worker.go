@@ -340,8 +340,6 @@ func invoke[P, R any](ctx context.Context, handler Handler[P, R], jobs []Job[P])
 	return handler(ctx, jobs)
 }
 
-// Walk in errors.As order, skipping typed-nil matches so later joined
-// failures can still supply the retry policy.
 func handlerFailure(err error) *Failure {
 	for err != nil {
 		if direct, ok := err.(*Failure); ok {
