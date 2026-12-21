@@ -250,6 +250,32 @@ func TestPreservationPlanningRejectsAmbiguousPathsAndBounds(t *testing.T) {
 	if _, err := PlanPreservation(context.Background(), "gitcrawl", "example", []PreservationSource{{Name: "a", Path: file}}, 1); err == nil {
 		t.Fatal("accepted overlarge plan")
 	}
+	t.Run("combined chunk limit before next source", func(t *testing.T) {
+		dir := t.TempDir()
+		second := filepath.Join(dir, "second")
+		if err := os.WriteFile(second, bytes.Repeat([]byte("y"), 254), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sources := []PreservationSource{
+			{Name: "a", Path: file},
+			{Name: "b", Path: second},
+		}
+		manifest, err := PlanPreservation(context.Background(), "gitcrawl", "example", sources, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(manifest.Files) != 2 || len(manifest.Files[0].Chunks) != 129 || len(manifest.Files[1].Chunks) != 127 {
+			t.Fatal("expected 129 and 127 chunks in the two-file plan")
+		}
+		if err := os.Truncate(second, 255); err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, PreservationSource{Name: "c", Path: filepath.Join(dir, "missing")})
+		_, err = PlanPreservation(context.Background(), "gitcrawl", "example", sources, 2)
+		if err == nil || err.Error() != "preservation manifest exceeds 256 chunks" {
+			t.Fatalf("expected combined chunk limit before opening the missing source, got %v", err)
+		}
+	})
 }
 
 func TestPreservationPlansBoundedSectionsOfLargerFiles(t *testing.T) {
