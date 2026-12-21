@@ -204,7 +204,6 @@ func publishSQLiteBundle(staged, previous, target, stage string, copied map[stri
 			}
 		}
 		if restoreErr != nil {
-			// Keep the directory traversal that still reaches the old files.
 			dir, _ := filepath.Split(previous)
 			return true, errors.Join(cause, fmt.Errorf("restore previous sqlite snapshot; recovery files retained at %s: %w", strings.TrimSuffix(dir, string(filepath.Separator)), restoreErr))
 		}
