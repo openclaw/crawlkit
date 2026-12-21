@@ -217,8 +217,6 @@ func TestIncrementalLegacyFileStillNeedsSafeImporter(t *testing.T) {
 	assertDependencyRows(t, db, 2, "first")
 }
 
-// Collations registered with the driver apply to every subsequent connection
-// in a process. Run this application's settings in a dedicated test process.
 func TestIncrementalCatalogWithApplicationCollation(t *testing.T) {
 	if os.Getenv("CRAWLKIT_SNAPSHOT_COLLATION_FIXTURE") != "1" {
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestIncrementalCatalogWithApplicationCollation$")
@@ -240,7 +238,6 @@ func TestIncrementalCatalogWithApplicationCollation(t *testing.T) {
 	if err := db.QueryRow("select body from THINGS where id='a'").Scan(&body); err != nil || body != "stored" {
 		t.Fatalf("body = %q: %v", body, err)
 	}
-	// All three catalog relationships use the same identifier comparison.
 	for _, tc := range []struct{ name, ddl, want string }{
 		{"foreign key", "create table child(parent text references THINGS(id) on delete cascade)", "ON DELETE CASCADE"},
 		{"trigger", "create trigger audit after insert on THINGS begin select 1; end", "unsupported trigger"},
@@ -277,7 +274,6 @@ func TestIncrementalImportWithPragmaTableNames(t *testing.T) {
 			db := exportTestDB(t, "create table things(id text primary key, body text)")
 			db.SetMaxOpenConns(1)
 			mustExec(t, db, tc.ddl)
-			// An unrelated table can use a quoted name and an implicit parent key.
 			mustExec(t, db, `create table "reader's notes"(ref references things)`)
 			err := runIntegrityImport(t, "merge", current, ImportOptions{DB: db, RootDir: root})
 			if err != nil {
@@ -292,6 +288,41 @@ func TestIncrementalImportWithPragmaTableNames(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "ON DELETE CASCADE") {
 				t.Fatalf("expected cascade dependency, got %v", err)
 			}
+		})
+	}
+}
+
+func TestIncrementalKeepsValidatedFilesAcrossHooks(t *testing.T) {
+	for _, mode := range []TableImportMode{TableImportReplace, TableImportFiles} {
+		t.Run(string(mode), func(t *testing.T) {
+			root, current := integritySnapshot(t, []map[string]any{{"id": "a", "body": "new"}})
+			table := current.Tables[0]
+			wantFile := table.Files[0]
+			plan := ImportPlan{Tables: []TableImportPlan{{
+				Table: table, Mode: mode, Files: append([]FileManifest(nil), table.FileManifests...),
+			}}}
+			db := integrityDB(t)
+			var completed []string
+			hookCalled := false
+			_, _, err := ImportIncremental(t.Context(), IncrementalImportOptions{
+				DB: db, RootDir: root, Current: current, Plan: plan,
+				BeforeImport: func(context.Context, *sql.Tx) error {
+					hookCalled = true
+					current.Tables[0].Files[0] = "unlisted.jsonl.gz"
+					current.Tables[0].FileManifests[0].Rows++
+					plan.Tables[0].Files[0].Rows++
+					return nil
+				},
+				Progress: func(p ImportProgress) {
+					if p.Phase == "file_done" {
+						completed = append(completed, p.File)
+					}
+				},
+			})
+			if err != nil || !hookCalled || len(completed) != 1 || completed[0] != wantFile {
+				t.Fatalf("import after changing caller inputs: err=%v hook=%v files=%v, want %q", err, hookCalled, completed, wantFile)
+			}
+			assertIntegrityCount(t, db, "select count(*) from things where id = 'a' and body = 'new'", 1)
 		})
 	}
 }
