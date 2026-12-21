@@ -40,7 +40,6 @@ func decodeSeedObject(body []byte, required string, target any) (map[string]json
 	if err != nil {
 		return nil, err
 	}
-	// The shared decoder established syntax before the text-only validator.
 	if err := jsontext.Validate(body); err != nil {
 		return nil, err
 	}

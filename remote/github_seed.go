@@ -136,7 +136,6 @@ func validateGitHubSeedManifest(m GitHubSeedManifest) ([]seedDescriptor, error) 
 		return nil, errors.New("invalid seed scope/native inventory digest")
 	}
 	if m.Profile == "gitcrawl.public-durable-cluster-context/v1" {
-		// Cluster snapshots are content-addressed, not native journal positions.
 		if m.NativeThrough != "gitcrawl-cluster-v1:"+m.ScopeSHA256+":"+m.NativeSHA256 {
 			return nil, errors.New("invalid GitHub cluster seed content anchor")
 		}
@@ -149,8 +148,6 @@ func validateGitHubSeedManifest(m GitHubSeedManifest) ([]seedDescriptor, error) 
 		}
 		return validateSeedTables(m.Tables, githubSeedTables[:])
 	}
-	// The SQLite schema cookie is not the fixed native schema version. Include
-	// inventory identity because untracked native changes can share a head.
 	anchor, err := ParseGitHubNativeAnchor(m.NativeThrough)
 	if err != nil || anchor.Version != GitHubNativeV1 || anchor.ScopeSHA256 != m.ScopeSHA256 || anchor.InventorySHA256 != m.NativeSHA256 {
 		return nil, errors.New("invalid GitHub seed native anchor")
@@ -162,8 +159,6 @@ func validateGitHubSeedChunk(c GitHubSeedChunk) error {
 	if err := validateGitHubSeedIdentity(c.Contract, c.App, c.Archive, c.BindingID, c.SeedID); err != nil {
 		return err
 	}
-	// A chunk has no profile. Its immutable manifest plan must select and
-	// verify the table descriptor before any effect.
 	tables := append(githubSeedTables[:], githubClusterSeedTables[:]...)
 	return validateSeedRows(c.Index, c.ExpectedCursor, c.SeedID, c.Changes, tables)
 }

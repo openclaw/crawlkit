@@ -14,7 +14,6 @@ func githubClusterSeedFixture(t *testing.T) (GitHubSeedManifest, [][]byte) {
 	m.Profile = "gitcrawl.public-durable-cluster-context/v1"
 	m.NativeThrough = "gitcrawl-cluster-v1:" + m.ScopeSHA256 + ":" + m.NativeSHA256
 	m.Tables = nil
-	// Reuse the scalar-fidelity fixture without copying native column policy.
 	var chunks [][]byte
 	for _, name := range githubClusterSeedTables {
 		table := SeedTable{Name: name, Rows: "0", SHA256: seedDigest(nil), Chunks: []SeedChunkInfo{}}
@@ -47,8 +46,6 @@ func TestGitHubClusterSeedProfileAndContentAnchor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Empty graphs carry selection; cardinality and public eligibility remain
-	// downstream policy, not an inference made by the wire codec.
 	m.Tables[3] = SeedTable{Name: "threads", Rows: "0", SHA256: seedDigest(nil), Chunks: []SeedChunkInfo{}}
 	empty, _ := githubSeedPlan(t, m)
 	if _, err := empty.ValidateChunk(chunks[0]); err != nil {
@@ -95,8 +92,6 @@ func TestGitHubSeedPlansRejectCrossProfileChunksBeforeCredentials(t *testing.T) 
 		body []byte
 	}{{"private", private, clusterChunks[0]}, {"cluster", cluster, privateChunks[0]}} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Match count/size/hash to the foreign bytes: refusal must prove
-			// the profile's table boundary, not just its hash.
 			chunk, err := DecodeGitHubSeedChunk(tc.body)
 			if err != nil {
 				t.Fatal(err)
