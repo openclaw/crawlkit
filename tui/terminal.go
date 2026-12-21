@@ -52,6 +52,7 @@ func Run(ctx context.Context, opts Options) error {
 	program := tea.NewProgram(
 		model,
 		tea.WithContext(runCtx),
+		tea.WithoutSignalHandler(),
 		tea.WithInput(input),
 		tea.WithOutput(output),
 		tea.WithAltScreen(),
