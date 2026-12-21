@@ -357,11 +357,10 @@ func TestSidecarOverlapStopsAtCommonAncestor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A share can permit access to child directories while denying a stat
-	// of the share root. Exercise a denied parent at and above the fork.
 	for _, denied := range []string{volume, common} {
 		stat := func(path string) (os.FileInfo, error) {
 			if path == denied {
+				t.Errorf("looked up denied ancestor %q", path)
 				return nil, os.ErrPermission
 			}
 			return os.Stat(path)

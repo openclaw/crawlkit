@@ -307,8 +307,6 @@ func pruneSidecarTree(ctx context.Context, root *os.Root, keep map[string]struct
 	})
 }
 
-// Both paths are resolved absolute directories. Walk the deeper path first
-// so siblings meet at their common ancestor without querying its parents.
 func pathsOverlap(left, right string, lstat func(string) (os.FileInfo, error)) (bool, error) {
 	leftRoot, err := lstat(left)
 	if err != nil {
@@ -331,8 +329,6 @@ func pathsOverlap(left, right string, lstat func(string) (os.FileInfo, error)) (
 		if os.SameFile(a.info, b.info) {
 			return false, nil
 		}
-		// Distinct directories with the same resolved parent are siblings.
-		// The caller may traverse that parent without being able to stat it.
 		if len(a.names) > 1 && len(b.names) > 1 && sameSidecarParent(a.names[1], b.names[1]) {
 			return false, nil
 		}
@@ -347,9 +343,6 @@ func pathsOverlap(left, right string, lstat func(string) (os.FileInfo, error)) (
 		parent := next.names[0]
 		next.info, err = lstat(parent)
 		if errors.Is(err, fs.ErrPermission) {
-			// If parent aliases the other root, the same suffix under that
-			// root must reach origin. This lookup uses accessible directories
-			// even when (for example) a share denies a stat of its root.
 			suffix, relErr := filepath.Rel(parent, origin)
 			if relErr != nil {
 				return false, relErr
@@ -365,8 +358,6 @@ func pathsOverlap(left, right string, lstat func(string) (os.FileInfo, error)) (
 	}
 }
 
-// Only directory entries on the resolved path can establish ancestry. A
-// symlink in a disjoint destination can point back into the source.
 func sidecarSuffixMatches(root, suffix string, want os.FileInfo, lstat func(string) (os.FileInfo, error)) (bool, error) {
 	var info os.FileInfo
 	for _, component := range strings.Split(suffix, string(filepath.Separator)) {
@@ -386,8 +377,6 @@ func sidecarSuffixMatches(root, suffix string, want os.FileInfo, lstat func(stri
 	return os.SameFile(info, want), nil
 }
 
-// Windows can preserve the input casing of a UNC server or share. Compare
-// only the volume that way: directories below it can be case-sensitive.
 func sameSidecarParent(a, b string) bool {
 	if a == b {
 		return true
