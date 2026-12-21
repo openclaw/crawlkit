@@ -194,9 +194,6 @@ func CopyStableFiles(ctx context.Context, srcs []string, opts StableOptions) (di
 	}
 }
 
-// Bind a relative spelling to the starting directory and remember a physical
-// path for cleanup before any callbacks can change cwd or retarget a symlink.
-// A short literal spelling can still work when path expansion fails.
 func stableStagePaths(dir string) (absolute, physical string) {
 	if runtime.GOOS == "windows" {
 		return dir, dir
@@ -225,8 +222,6 @@ func stableStagePaths(dir string) (absolute, physical string) {
 	return absolute, absolute
 }
 
-// Return one usable prefix for every copy. The absolute spelling through a
-// short alias can fit even when the fully expanded pathname does not.
 func stableReportPaths(dir string, copies []string, physical, absolute string) (string, []string) {
 	for _, prefix := range []string{physical, absolute} {
 		if prefix == dir {
