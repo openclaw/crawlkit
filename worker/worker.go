@@ -425,7 +425,6 @@ func (r *Runner[P, R]) backoff(attempt int) time.Duration {
 			delay *= 2
 		}
 	}
-	// Bounded additive jitter; an explicit provider retry delay is never shortened.
 	jitter := time.Duration(float64(delay) * 0.2 * rand.Float64())
 	if jitter > r.opts.RetryMax-delay {
 		return r.opts.RetryMax
