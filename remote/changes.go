@@ -103,7 +103,6 @@ func (c *Client) ApplyChanges(ctx context.Context, app, archive string, body []b
 	return c.sendChangeRequest(ctx, archivePath(app, archive, "changes"), body, batch.App, batch.Archive, batch.BindingID, batch.BatchID())
 }
 
-// The optional seed and change protocols share exact-byte receipt identity.
 func (c *Client) sendChangeRequest(ctx context.Context, route string, body []byte, app, archive, binding, batchID string) (ChangeReceipt, error) {
 	digest := sha256.Sum256(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url(route), bytes.NewReader(body))
@@ -166,8 +165,6 @@ func validateChanges(changes []Change) error {
 	if changes == nil || len(changes) > MaxChanges {
 		return errors.New("changes must be an array of at most 500 observations")
 	}
-	// Bound input before marshaling; escaping can expand it, so encoded bytes
-	// are checked separately. Neither limit is an RSS or durable outbox budget.
 	textBytes := 0
 	for _, change := range changes {
 		if !changeMetadata(change.Table, maxChangeIDBytes, false) || len(change.Key) == 0 {

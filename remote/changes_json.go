@@ -22,7 +22,6 @@ func DecodeChangeBatch(body []byte) (ChangeBatch, error) {
 	if err != nil {
 		return ChangeBatch{}, err
 	}
-	// decodeChangeObject proved JSON syntax before the text-only validator.
 	if err := jsontext.Validate(body); err != nil {
 		return ChangeBatch{}, err
 	}
@@ -78,10 +77,6 @@ func decodeChangeReceipt(body []byte) (ChangeReceipt, error) {
 	return receipt, nil
 }
 
-// These fixed protocol objects have no JSON-null fields. Null scalars use
-// {"kind":"null"}; a present null value/row/array would erase presence evidence.
-// Exact field names avoid encoding/json's case-insensitive aliases. This decoder
-// preserves request bytes; field order and whitespace are not canonicalized.
 func decodeChangeObject(body []byte, required, optional string, target any) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	token, err := decoder.Token()

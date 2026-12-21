@@ -53,7 +53,6 @@ func TestApplyChangesPreservesPersistedBytes(t *testing.T) {
 	if again := changeBody(t, batch); !bytes.Equal(again, body) {
 		t.Fatal("encoding is not deterministic")
 	}
-	// Persisted caller bytes can use different field order and whitespace.
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
@@ -126,7 +125,6 @@ func TestApplyChangesRejectsInvalidBodiesBeforeCredentials(t *testing.T) {
 		"short unicode":      `{"contract":"\u0"}`,
 		"oversize":           strings.Repeat(" ", MaxChangeBytes) + valid,
 	}
-	// The array is required and must not be JSON null.
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(valid), &object)
 	object["changes"] = json.RawMessage("null")
@@ -217,7 +215,7 @@ func TestChangeBatchLimitsAndScalars(t *testing.T) {
 	batch.BindingID = strings.Repeat("b", 128)
 	batch.NativeThrough = strings.Repeat("c", 512)
 	batch.Changes = []Change{}
-	changeBody(t, batch) // Empty observations can advance a validated native interval.
+	changeBody(t, batch)
 	batch.Changes = make([]Change, 500)
 	for i := range batch.Changes {
 		batch.Changes[i] = Change{Table: "messages", Operation: "remove", Key: []ChangeValue{changeInteger("0")}}
