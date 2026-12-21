@@ -40,7 +40,6 @@ func TestWriteLockWaitHonorsContextDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("blocked write error = %v, want deadline exceeded", err)
 	}
-	// Leave ample scheduling headroom while rejecting the five-second busy wait.
 	if elapsed > 2*time.Second {
 		t.Fatalf("blocked write took %v after a 100ms deadline", elapsed)
 	}
