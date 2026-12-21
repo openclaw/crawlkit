@@ -265,7 +265,6 @@ func ShortRef(ref string) string {
 }
 
 func cleanTreePath(value string) (string, error) {
-	// Whitespace is part of a Git tree filename, including a whitespace-only name.
 	clean := path.Clean(value)
 	if clean == "." || clean == ".." || path.IsAbs(clean) || strings.HasPrefix(clean, "../") || strings.ContainsRune(clean, '\x00') {
 		return "", fmt.Errorf("invalid git tree path %q", value)
