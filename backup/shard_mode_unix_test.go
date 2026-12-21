@@ -92,7 +92,6 @@ func TestIdentitySurvivesDirectorySyncOpenFailure(t *testing.T) {
 		profileOK(t, os.Chmod(dir, 0o300))
 		t.Cleanup(func() { profileOK(t, os.Chmod(dir, 0o700)) })
 
-		// Privileged callers can open this directory despite its mode.
 		probe, openErr := os.Open(dir)
 		if openErr == nil {
 			profileOK(t, probe.Close())
