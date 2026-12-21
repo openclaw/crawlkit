@@ -56,7 +56,6 @@ func TestPublishIdentityKeepsWinner(t *testing.T) {
 				path := filepath.Join(dir, "winner.age")
 				survivingRecipient, err := EnsureIdentityProfile(path, winner.profile)
 				profileOK(t, err)
-				// Keep a separate name for the original inode throughout publication.
 				witness := filepath.Join(base, "original.age")
 				profileOK(t, os.Link(path, witness))
 				original := profileRead(t, path)
@@ -65,7 +64,6 @@ func TestPublishIdentityKeepsWinner(t *testing.T) {
 				candidateRecipient, err := EnsureIdentityProfile(alternate, candidate.profile)
 				profileOK(t, err)
 				secret := strings.TrimSuffix(string(profileRead(t, alternate)), "\n")
-				// A concurrent creator has linked its identity before our publication.
 				got, err := publishIdentity(path, secret, candidateRecipient, candidate.profile)
 				if candidate.profile == winner.profile {
 					profileOK(t, err)
