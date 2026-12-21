@@ -118,7 +118,6 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 		if minutes < 1 || minutes > 59 {
 			return InstallPlan{}, fmt.Errorf("cron interval must be between 1m and 59m: %s", duration)
 		}
-		// Cron minute steps restart at the beginning of every hour.
 		if 60%minutes != 0 {
 			return InstallPlan{}, fmt.Errorf("cron interval must evenly divide one hour: %s", duration)
 		}
@@ -133,8 +132,6 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 		}
 		command := fmt.Sprintf("(umask go-w && mkdir -p -- %s) && %s >> %s 2>&1 # crawlctl",
 			shellQuote(filepath.Dir(logPath)), shellQuoteArgs(args), shellQuote(logPath))
-		// Every percent is inside a shell-quoted path. Close that quote before
-		// escaping for cron so preceding path backslashes cannot consume the escape.
 		command = strings.ReplaceAll(command, "%", "'\\%'")
 		line := fmt.Sprintf("*/%d * * * * %s\n", minutes, command)
 		return InstallPlan{Backend: backend, Content: line}, nil
@@ -276,8 +273,6 @@ func executeTemplate(body string, data any) (string, error) {
 }
 
 func xmlText(value string) (string, error) {
-	// EscapeText replaces invalid XML 1.0 characters with U+FFFD. A path
-	// that cannot round-trip must fail before the plist is installed.
 	if !utf8.ValidString(value) || strings.ContainsFunc(value, func(r rune) bool {
 		return r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xfffe || r == 0xffff
 	}) {
@@ -305,7 +300,6 @@ func shellQuoteArgs(args []string) string {
 func systemdQuoteArgs(args []string) string {
 	escape := strings.NewReplacer("%", "%%", "$", "$$")
 	quoted := make([]string, len(args)+1)
-	// @ separates the executable path (no environment expansion) from argv[0].
 	quoted[0] = "@" + strconv.Quote(strings.ReplaceAll(args[0], "%", "%%"))
 	for i, arg := range args {
 		quoted[i+1] = strconv.Quote(escape.Replace(arg))
