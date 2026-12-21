@@ -29,8 +29,6 @@ func appendHistory(path string, record RunRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	// The scheduler lock serializes writes. Avoid O_APPEND: Windows append
-	// handles lack the write-data access required for recovery truncation.
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -73,7 +71,6 @@ func appendHistoryFile(file historyFile, record RunRecord) (err error) {
 	}
 	var buf bytes.Buffer
 	if len(tail) > 0 {
-		// A valid EOF record may lack only its separator; retain every byte.
 		buf.WriteByte('\n')
 	}
 	if err := json.NewEncoder(&buf).Encode(record); err != nil {
@@ -116,7 +113,6 @@ func readHistoryTail(file io.ReaderAt, end int64) (int64, []byte, error) {
 		}
 		chunks = append(chunks, block)
 		end = start
-		// Grow reads and join once, avoiding repeated copies of the whole tail.
 		window = min(window, end)
 		window += min(window, end-window)
 	}
