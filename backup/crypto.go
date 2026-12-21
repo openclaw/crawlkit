@@ -149,7 +149,6 @@ func publishIdentity(path, secret, recipient string, profile CryptoProfile) (str
 	if err := file.Close(); err != nil {
 		return "", err
 	}
-	// Publish a complete key without replacing a concurrent creator's identity.
 	if err := os.Link(file.Name(), path); err != nil {
 		if os.IsExist(err) {
 			return RecipientFromIdentityProfile(path, profile)
