@@ -157,7 +157,6 @@ func removeEmptySnapshotDir(root *os.Root, dir string) {
 	if err != nil || !info.IsDir() {
 		return
 	}
-	// Directory removal is best effort and cannot remove unlisted contents.
 	_ = root.Remove(local)
 }
 
@@ -169,8 +168,6 @@ func publishSnapshotManifest(ctx context.Context, root *os.Root, manifest Manife
 	return publishSnapshotManifestData(ctx, root, data, generation)
 }
 
-// createPrivateFile keeps published data readable by its owner even when
-// the process umask removes owner permissions.
 func createPrivateFile(root *os.Root, name string) (*os.File, error) {
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -202,7 +199,6 @@ func publishSnapshotManifestData(ctx context.Context, root *os.Root, data []byte
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// No error is reported after rename: callers may only roll back before it.
 	return root.Rename(tmp, ManifestName)
 }
 

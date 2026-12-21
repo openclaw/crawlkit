@@ -28,8 +28,6 @@ func TestPublishedPackFilesRetainOwnerAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := exportTestDB(t, "create table items (id integer); insert into items values (1)")
-	// Mask only file publication, after Export has created its generation
-	// directory. The destination directories stay writable in this fixture.
 	previous := unix.Umask(0o077)
 	defer unix.Umask(previous)
 	manifest, err := Export(t.Context(), ExportOptions{DB: db, RootDir: root, Tables: []string{"items"},
