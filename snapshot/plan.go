@@ -117,8 +117,6 @@ func planFileManifests(table TableManifest) []FileManifest {
 			return ordered
 		}
 	}
-	// Keep legacy and partial planner inputs usable. Import validates manifests
-	// before executing any work.
 	return tableFileManifests(table)
 }
 
