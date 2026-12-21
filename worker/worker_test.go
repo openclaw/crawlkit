@@ -494,8 +494,6 @@ func TestIndependentTaskKinds(t *testing.T) {
 	stop()
 }
 
-// This adapter models slow storage without real filesystem timing. The durable
-// adapter above separately covers SQLite claims and revision/lease fencing.
 type budgetQueue struct {
 	leaseUntil         time.Time
 	completed, retried int
@@ -762,8 +760,6 @@ func TestReleasePreservesQueueScopeAcrossCancellation(t *testing.T) {
 	if err := r.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// The first release follows a failed completion. It cancels the run, so
-	// the remaining claim goes through the shared batch cleanup context.
 	if len(q.scopes) != 2 {
 		t.Fatalf("got %d releases, want 2", len(q.scopes))
 	}
