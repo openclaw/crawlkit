@@ -43,8 +43,6 @@ func decodeSnapshotRow(data []byte, legacyWriter bool) (map[string]any, error) {
 	return row, nil
 }
 
-// Read members before inserting them into a map. A duplicate would otherwise
-// overwrite its predecessor before either the filter or the row writer sees it.
 func readSnapshotValue(decoder *json.Decoder, legacyWriter bool) (any, error) {
 	token, err := decoder.Token()
 	if err != nil {
@@ -61,7 +59,7 @@ func readSnapshotValue(decoder *json.Decoder, legacyWriter bool) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			key := keyToken.(string) // json.Valid already established object syntax.
+			key := keyToken.(string)
 			if _, exists := object[key]; exists {
 				return nil, fmt.Errorf("duplicate snapshot row field %q", key)
 			}

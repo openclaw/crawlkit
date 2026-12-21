@@ -337,17 +337,23 @@ func TestImportRejectsRepeatedJSONFields(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			root := rawValuePack(t, "{\"id\":1}\n"+line+"\n")
 			db := exportTestDB(t, `create table things(id integer primary key); insert into things values(9);`)
-			calls := 0
+			var filteredIDs, importedIDs []any
 			_, err := Import(t.Context(), ImportOptions{DB: db, RootDir: root,
+				Filter: func(_ string, row map[string]any) (bool, error) {
+					filteredIDs = append(filteredIDs, row["id"])
+					return true, nil
+				},
 				ImportRow: func(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
-					calls++
+					importedIDs = append(importedIDs, row["id"])
 					_, err := tx.ExecContext(ctx, "insert into things values(?)", row["id"])
 					return err
 				},
 			})
-			if err == nil || calls != 1 {
-				t.Errorf("duplicate row reached callback: calls=%d, err=%v", calls, err)
+			wantIDs := []any{float64(1)}
+			if err == nil || !reflect.DeepEqual(filteredIDs, wantIDs) || !reflect.DeepEqual(importedIDs, wantIDs) {
+				t.Errorf("duplicate row callbacks: filtered IDs=%v, imported IDs=%v, err=%v", filteredIDs, importedIDs, err)
 			}
+			assertIntegrityCount(t, db, "select count(*) from things", 1)
 			assertIntegrityCount(t, db, "select count(*) from things where id=9", 1)
 		})
 	}
