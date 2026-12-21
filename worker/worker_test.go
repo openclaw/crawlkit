@@ -251,8 +251,6 @@ func TestRunBatchesAndGitcrawlHashRevision(t *testing.T) {
 		}
 		return upper(ctx, j)
 	}, fastOpts())
-	// SQLite can publish the final row before Complete returns. Wait for the
-	// runner's acknowledgement before cancellation can interrupt that call.
 	eventually(t, func() bool {
 		return q.count("done") == 20 && r.Status().Completed == 20
 	})
