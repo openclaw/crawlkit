@@ -21,8 +21,7 @@ func (a *app) runPreservation(ctx context.Context, args []string) error {
 		return usageError{errors.New("usage: crawlctl preservation <upload|download|inspect|verify> [flags]")}
 	}
 	command := args[0]
-	fs := flag.NewFlagSet("preservation "+command, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("preservation " + command)
 	endpoint := fs.String("endpoint", "", "preservation service URL")
 	appID := fs.String("app", "", "archive application")
 	archive := fs.String("archive", "", "archive identifier")
@@ -120,48 +119,38 @@ func (a *app) runPreservation(ctx context.Context, args []string) error {
 		}
 		return writeJSON(a.stdout, receipt)
 	}
-	if command == "inspect" {
-		manifest, err := client.FetchPreservationManifest(ctx, *appID, *archive, digest)
-		if err != nil {
-			return err
-		}
+	manifest, err := client.FetchPreservationManifest(ctx, *appID, *archive, digest)
+	if err != nil {
+		return err
+	}
+	receipt := remote.PreservationReceipt{ManifestSHA256: digest, Manifest: manifest}
+	switch command {
+	case "inspect":
 		return writeJSON(a.stdout, struct {
 			remote.PreservationReceipt
 			ManifestVerified bool `json:"manifest_verified"`
-		}{PreservationReceipt: remote.PreservationReceipt{ManifestSHA256: digest, Manifest: manifest}, ManifestVerified: true})
-	}
-	if command == "verify" {
-		manifest, err := client.FetchPreservationManifest(ctx, *appID, *archive, digest)
-		if err != nil {
-			return err
-		}
+		}{receipt, true})
+	case "verify":
 		for index := range manifest.Files {
 			if err := client.DownloadPreservationFile(ctx, *appID, *archive, digest, index, io.Discard); err != nil {
 				return err
 			}
 		}
-		return writeJSON(a.stdout, struct {
-			remote.PreservationReceipt
-			FilesVerified bool `json:"files_verified"`
-		}{PreservationReceipt: remote.PreservationReceipt{ManifestSHA256: digest, Manifest: manifest}, FilesVerified: true})
-	}
-	receipt, err := downloadPreservation(ctx, client, *appID, *archive, digest, output)
-	if err != nil {
-		return err
+	case "download":
+		if err := downloadPreservation(ctx, client, receipt, output); err != nil {
+			return err
+		}
 	}
 	return writeJSON(a.stdout, struct {
 		remote.PreservationReceipt
 		FilesVerified bool `json:"files_verified"`
-	}{PreservationReceipt: receipt, FilesVerified: true})
+	}{receipt, true})
 }
 
-func downloadPreservation(ctx context.Context, client *remote.Client, appID, archive, digest, output string) (receipt remote.PreservationReceipt, retErr error) {
-	manifest, err := client.FetchPreservationManifest(ctx, appID, archive, digest)
-	if err != nil {
-		return receipt, err
-	}
+func downloadPreservation(ctx context.Context, client *remote.Client, receipt remote.PreservationReceipt, output string) (retErr error) {
+	manifest := receipt.Manifest
 	if err := os.Mkdir(output, 0o700); err != nil {
-		return receipt, err
+		return err
 	}
 	defer func() {
 		if retErr != nil {
@@ -170,25 +159,25 @@ func downloadPreservation(ctx context.Context, client *remote.Client, appID, arc
 	}()
 	root, err := os.OpenRoot(output)
 	if err != nil {
-		return receipt, err
+		return err
 	}
 	defer root.Close()
 	for index, entry := range manifest.Files {
 		name := filepath.FromSlash(entry.Path)
 		if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-			return receipt, err
+			return err
 		}
 		file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			return receipt, err
+			return err
 		}
-		err = client.DownloadPreservationFile(ctx, appID, archive, digest, index, file)
+		err = client.DownloadPreservationFile(ctx, manifest.App, manifest.Archive, receipt.ManifestSHA256, index, file)
 		if err == nil {
 			err = file.Sync()
 		}
 		if err = errors.Join(err, file.Close()); err != nil {
-			return receipt, fmt.Errorf("file %q: %w", entry.Path, err)
+			return fmt.Errorf("file %q: %w", entry.Path, err)
 		}
 	}
-	return remote.PreservationReceipt{ManifestSHA256: digest, Manifest: manifest, RestoreQualified: false}, nil
+	return nil
 }

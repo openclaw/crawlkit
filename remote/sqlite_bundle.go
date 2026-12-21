@@ -290,7 +290,7 @@ func buildGzipSQLiteBundleWithSourceCopy(
 		snapshotID = sourceSHA
 		objectKey = SQLiteSnapshotObjectKey(opts.App, opts.Archive, snapshotID)
 		compressedObjectKey = SQLiteSnapshotCompressedObjectKey(opts.App, opts.Archive, snapshotID, compressedSHA)
-		reconstruct = "concatenate parts in index order to archive.db.gz, then gzip-decompress to archive.db"
+		reconstruct = snapshotSQLiteReconstructSteps
 	}
 	parts, err := splitBundleParts(
 		ctx,

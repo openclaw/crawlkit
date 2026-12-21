@@ -72,21 +72,11 @@ func ReadSnapshotAt(ctx context.Context, cfg Config, opts mirror.Options, manife
 		return nil, "", err
 	}
 	shards, err := readSnapshotProfile(cfg.CryptoProfile, manifest, func(shard ShardEntry) ([]byte, error) {
-		clean, err := cleanShardPath(shard.Path)
+		ciphertext, err := readHistoricalShard(ctx, opts, commit, shard.Path)
 		if err != nil {
 			return nil, err
 		}
-		ciphertext, resolved, err := mirror.ReadFileAt(ctx, opts, commit, clean)
-		if err != nil {
-			return nil, err
-		}
-		if resolved != commit {
-			return nil, fmt.Errorf("backup ref changed while reading %s", clean)
-		}
-		if cfg.CryptoProfile == CryptoProfileHybrid && int64(len(ciphertext)) != shard.Bytes {
-			return nil, fmt.Errorf("backup shard size mismatch for %s", shard.Path)
-		}
-		return decryptShardProfile(ciphertext, cfg.Identity, cfg.CryptoProfile)
+		return decryptManifestShard(cfg, shard, ciphertext)
 	})
 	if err != nil {
 		return nil, "", err
@@ -104,16 +94,9 @@ func RestoreFilesAtUnder(ctx context.Context, cfg Config, opts mirror.Options, m
 		return 0, "", err
 	}
 	count, err := restoreFilesProfile(ctx, cfg.CryptoProfile, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
-		clean, err := cleanShardPath(rel)
+		ciphertext, err := readHistoricalShard(ctx, opts, commit, rel)
 		if err != nil {
 			return nil, err
-		}
-		ciphertext, resolved, err := mirror.ReadFileAt(ctx, opts, commit, clean)
-		if err != nil {
-			return nil, err
-		}
-		if resolved != commit {
-			return nil, fmt.Errorf("backup ref changed while reading %s", clean)
 		}
 		return readEncryptedFileBytes(ciphertext), nil
 	})
@@ -121,4 +104,19 @@ func RestoreFilesAtUnder(ctx context.Context, cfg Config, opts mirror.Options, m
 		return count, "", err
 	}
 	return count, commit, nil
+}
+
+func readHistoricalShard(ctx context.Context, opts mirror.Options, commit, rel string) ([]byte, error) {
+	clean, err := cleanShardPath(rel)
+	if err != nil {
+		return nil, err
+	}
+	ciphertext, resolved, err := mirror.ReadFileAt(ctx, opts, commit, clean)
+	if err != nil {
+		return nil, err
+	}
+	if resolved != commit {
+		return nil, fmt.Errorf("backup ref changed while reading %s", clean)
+	}
+	return ciphertext, nil
 }

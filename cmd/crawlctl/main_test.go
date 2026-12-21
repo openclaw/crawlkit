@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,26 @@ import (
 
 	"github.com/openclaw/crawlkit/scheduler"
 )
+
+func TestFlagsOnlyCommandsRejectPositionalArgs(t *testing.T) {
+	for _, command := range []string{"init", "discover", "status", "install", "uninstall"} {
+		t.Run(command, func(t *testing.T) {
+			var out bytes.Buffer
+			a := app{stdout: &out, stderr: &out}
+			args := []string{"--config", filepath.Join(t.TempDir(), "test.toml"), command}
+			switch command {
+			case "init", "discover":
+				args = append(args, "--app", "./missing-crawler")
+			case "install", "uninstall":
+				args = append(args, "--backend", "invalid")
+			}
+			err := a.run(t.Context(), append(args, "extra"))
+			if exitCode(err) != 2 || err.Error() != command+" takes flags only" || out.Len() != 0 {
+				t.Fatalf("got %v, output %q", err, out.String())
+			}
+		})
+	}
+}
 
 func TestResolveVersion(t *testing.T) {
 	tests := []struct {
@@ -94,7 +115,7 @@ func TestStatusDoesNotUseAnotherJobsHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout bytes.Buffer
-			a := app{stdout: &stdout, stderr: ioDiscard{}, config: configPath}
+			a := app{stdout: &stdout, stderr: io.Discard, config: configPath}
 			if err := a.runStatus(nil); err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +158,7 @@ func TestStatusKeepsJobsWithCollidingHistoryKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout bytes.Buffer
-			a := app{stdout: &stdout, stderr: ioDiscard{}, config: configPath}
+			a := app{stdout: &stdout, stderr: io.Discard, config: configPath}
 			if err := a.runStatus(nil); err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +210,7 @@ every = "7m"
 		t.Fatal(err)
 	}
 	var stdout bytes.Buffer
-	a := app{stdout: &stdout, stderr: ioDiscard{}, config: configPath}
+	a := app{stdout: &stdout, stderr: io.Discard, config: configPath}
 	if err := a.runInstall([]string{"--backend", "systemd", "--dry-run"}); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +228,7 @@ func TestRunLogsRejectsInvalidTail(t *testing.T) {
 					args = []string{"--tail=" + value}
 				}
 				var stdout bytes.Buffer
-				a := app{stdout: &stdout, stderr: ioDiscard{}, config: filepath.Join(t.TempDir(), "missing.toml")}
+				a := app{stdout: &stdout, stderr: io.Discard, config: filepath.Join(t.TempDir(), "missing.toml")}
 				err := a.runLogs(args)
 				var usage usageError
 				if !errors.As(err, &usage) || exitCode(err) != 2 || stdout.Len() != 0 {
@@ -241,7 +262,7 @@ func TestRunLogsHonorsTailCount(t *testing.T) {
 	for _, args := range [][]string{{"--tail", "2"}, {"--tail=2"}, {"--tail=+2"}, {"--tail=02"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var stdout bytes.Buffer
-			a := app{stdout: &stdout, stderr: ioDiscard{}, config: configPath}
+			a := app{stdout: &stdout, stderr: io.Discard, config: configPath}
 			if err := a.runLogs(args); err != nil {
 				t.Fatal(err)
 			}
@@ -268,10 +289,6 @@ func TestPrintTailHandlesLongLines(t *testing.T) {
 		t.Fatalf("stdout len = %d, want %d", len(stdout.String()), len(want))
 	}
 }
-
-type ioDiscard struct{}
-
-func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }
 
 func TestRunLogsReportsOutputFailure(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "crawlctl.toml")
@@ -311,7 +328,7 @@ func TestRunLogsReportsOutputFailure(t *testing.T) {
 				}
 				return n, nil
 			})
-			a := app{stdout: writer, stderr: ioDiscard{}}
+			a := app{stdout: writer, stderr: io.Discard}
 			err := a.run(t.Context(), []string{"--config", configPath, "logs", "--tail", "3", "sync"})
 			if !errors.Is(err, outputErr) || exitCode(err) != 1 {
 				t.Fatalf("logs error = %v, exit = %d; want output failure and exit 1", err, exitCode(err))
@@ -346,7 +363,7 @@ func TestRunJobsRejectsBlankRepositories(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout bytes.Buffer
-			a := app{stdout: &stdout, stderr: ioDiscard{}, json: true, config: configPath}
+			a := app{stdout: &stdout, stderr: io.Discard, json: true, config: configPath}
 			err = a.runJobs(t.Context(), nil)
 			var failure jobFailureError
 			if !errors.As(err, &failure) || failure.Count != 1 || exitCode(err) != 1 {
@@ -394,7 +411,7 @@ func TestRunHonorsFlagSeparatorForJobNames(t *testing.T) {
 				}
 				args = append(args, "--", jobName)
 				var stdout bytes.Buffer
-				a := app{stdout: &stdout, stderr: ioDiscard{}}
+				a := app{stdout: &stdout, stderr: io.Discard}
 				if err := a.run(t.Context(), args); err != nil {
 					t.Fatal(err)
 				}
@@ -437,7 +454,7 @@ func TestInstallKeepsRelativeConfigAndLogPaths(t *testing.T) {
 					args = append(args, "--every", "5m")
 				}
 				var stdout bytes.Buffer
-				a := app{stdout: &stdout, stderr: ioDiscard{}, config: relativeConfig, json: true}
+				a := app{stdout: &stdout, stderr: io.Discard, config: relativeConfig, json: true}
 				if err := a.runInstall(args); err != nil {
 					t.Fatal(err)
 				}
@@ -483,7 +500,7 @@ func TestInstallPreservesSymlinkParentConfigPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout bytes.Buffer
-	a := app{stdout: &stdout, stderr: ioDiscard{}, config: "link/../crawlctl.toml", json: true}
+	a := app{stdout: &stdout, stderr: io.Discard, config: "link/../crawlctl.toml", json: true}
 	if err := a.runInstall([]string{"--backend", "cron", "--dry-run"}); err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +544,7 @@ func TestLogsSelectsFlagLikeJobNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout bytes.Buffer
-			a := app{stdout: &stdout, stderr: ioDiscard{}}
+			a := app{stdout: &stdout, stderr: io.Discard}
 			args := []string{"--config", configPath, "logs", "--tail", "1", "--", name}
 			if err := a.run(t.Context(), args); err != nil {
 				t.Fatal(err)
@@ -549,7 +566,7 @@ func TestLogsSelectsFlagLikeJobNames(t *testing.T) {
 func TestLogsRejectsMultipleJobsAcrossSeparator(t *testing.T) {
 	for _, args := range [][]string{{"first", "--", "second"}, {"--", "first", "second"}} {
 		var stdout bytes.Buffer
-		a := app{stdout: &stdout, stderr: ioDiscard{}, config: filepath.Join(t.TempDir(), "missing.toml")}
+		a := app{stdout: &stdout, stderr: io.Discard, config: filepath.Join(t.TempDir(), "missing.toml")}
 		err := a.runLogs(args)
 		var usage usageError
 		if !errors.As(err, &usage) || !strings.Contains(err.Error(), "at most one job") || stdout.Len() != 0 {
@@ -593,7 +610,7 @@ func TestStatusFormatsSelectSameFinishForRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	a := app{stdout: &out, stderr: ioDiscard{}, config: path}
+	a := app{stdout: &out, stderr: io.Discard, config: path}
 	if err := a.runStatus(nil); err != nil || out.String() != "sync: success 2026-05-22T10:00:00.1Z\n" {
 		t.Fatalf("text status %q, error %v", out.String(), err)
 	}
@@ -619,7 +636,7 @@ func TestPrelaunchFailureReportsDiagnosticWithoutLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	a := app{stdout: &out, stderr: ioDiscard{}, config: path}
+	a := app{stdout: &out, stderr: io.Discard, config: path}
 	var failed jobFailureError
 	if err := a.runJobs(t.Context(), nil); !errors.As(err, &failed) || failed.Count != 1 {
 		t.Fatalf("unexpected run result %v", err)

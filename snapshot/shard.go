@@ -16,11 +16,9 @@ import (
 )
 
 func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, table string, maxShardBytes int64, filter RowFilter, filterTx RowFilterTx, created func(string)) (TableManifest, error) {
-	relDir, err := tableShardDir(table)
-	if err != nil {
+	if err := validateShardTable(table); err != nil {
 		return TableManifest{}, err
 	}
-	relDir = generation + "/" + table
 	quoted, err := sqlident.Quote(table)
 	if err != nil {
 		return TableManifest{}, err
@@ -36,11 +34,11 @@ func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, tab
 	}
 	writer := &shardWriter{
 		root:          root,
-		relDir:        relDir,
+		relDir:        generation + "/" + table,
 		maxShardBytes: maxShardBytes,
 		created:       created,
 	}
-	if err := root.MkdirAll(filepath.FromSlash(relDir), 0o755); err != nil {
+	if err := root.MkdirAll(filepath.FromSlash(writer.relDir), 0o755); err != nil {
 		return TableManifest{}, fmt.Errorf("create table dir %s: %w", table, err)
 	}
 	defer writer.close()

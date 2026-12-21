@@ -412,8 +412,10 @@ func pinRelativeDBPath(original, resolved string) (string, error) {
 	return target, nil
 }
 
+var connectionPragmas = fmt.Sprintf("_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)&_pragma=busy_timeout(%d)", DefaultBusyTimeoutMillis)
+
 func writeDSN(path string) string {
-	return dsn(path, "_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)&_pragma=busy_timeout(5000)")
+	return dsn(path, "_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&"+connectionPragmas)
 }
 
 func readOnlyDSN(path string) string {
@@ -422,7 +424,7 @@ func readOnlyDSN(path string) string {
 		// filename so mode=ro opens memory without looking up a disk file.
 		path = "file::memory:?cache=private"
 	}
-	return dsn(path, "mode=ro&_pragma=query_only(1)&_pragma=foreign_keys(1)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)&_pragma=busy_timeout(5000)")
+	return dsn(path, "mode=ro&_pragma=query_only(1)&_pragma=foreign_keys(1)&"+connectionPragmas)
 }
 
 func dsn(path, pragmas string) string {

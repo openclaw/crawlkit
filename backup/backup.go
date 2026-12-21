@@ -384,6 +384,10 @@ func DecryptShardFile(cfg Config, shard ShardEntry) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decryptManifestShard(cfg, shard, ciphertext)
+}
+
+func decryptManifestShard(cfg Config, shard ShardEntry, ciphertext []byte) ([]byte, error) {
 	if cfg.CryptoProfile == CryptoProfileHybrid && int64(len(ciphertext)) != shard.Bytes {
 		return nil, fmt.Errorf("backup shard size mismatch for %s", shard.Path)
 	}

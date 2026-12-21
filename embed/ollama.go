@@ -1,6 +1,7 @@
 package embed
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -58,9 +59,6 @@ func (p *ollamaProvider) Embed(ctx context.Context, inputs []string) (EmbeddingB
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
-	model := response.Model.value
-	if model == "" {
-		model = p.model
-	}
+	model := cmp.Or(response.Model.value, p.model)
 	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: vectors, Vectors64: vectors64}, nil
 }

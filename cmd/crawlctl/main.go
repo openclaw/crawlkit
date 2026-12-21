@@ -8,10 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,8 +73,7 @@ func (e usageError) Unwrap() error { return e.err }
 
 func (a *app) run(ctx context.Context, args []string) error {
 	args = hoistGlobalFlags(args)
-	fs := flag.NewFlagSet("crawlctl", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("crawlctl")
 	jsonOut := fs.Bool("json", false, "write JSON output")
 	configPath := fs.String("config", "", "config path")
 	versionFlag := fs.Bool("version", false, "print version")
@@ -165,19 +165,31 @@ Examples:
 `)
 }
 
-func (a *app) runInit(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+func commandFlags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	return fs
+}
+
+func parseFlagsOnly(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return usageError{err}
+	}
+	if fs.NArg() != 0 {
+		return usageError{fmt.Errorf("%s takes flags only", fs.Name())}
+	}
+	return nil
+}
+
+func (a *app) runInit(ctx context.Context, args []string) error {
+	fs := commandFlags("init")
 	force := fs.Bool("force", false, "overwrite existing config")
 	repos := multiFlag{}
 	binaries := multiFlag{}
 	fs.Var(&repos, "repo", "gitcrawl repository to refresh")
 	fs.Var(&binaries, "app", "app binary to include")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
-	}
-	if fs.NArg() != 0 {
-		return usageError{fmt.Errorf("init takes flags only")}
+	if err := parseFlagsOnly(fs, args); err != nil {
+		return err
 	}
 	apps := scheduler.Discover(ctx, binaries)
 	cfg := scheduler.DefaultConfig()
@@ -196,22 +208,17 @@ func (a *app) runInit(ctx context.Context, args []string) error {
 }
 
 func (a *app) runDiscover(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("discover")
 	binaries := multiFlag{}
 	fs.Var(&binaries, "app", "app binary to include")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
-	}
-	if fs.NArg() != 0 {
-		return usageError{fmt.Errorf("discover takes flags only")}
+	if err := parseFlagsOnly(fs, args); err != nil {
+		return err
 	}
 	return a.write("discover", scheduler.Discover(ctx, binaries))
 }
 
 func (a *app) runJobs(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("run")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err}
 	}
@@ -227,24 +234,20 @@ func (a *app) runJobs(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	failed := failedRecords(records)
 	if a.json {
 		if err := writeJSON(a.stdout, records); err != nil {
 			return err
 		}
-		if failed > 0 {
-			return jobFailureError{Count: failed}
+	} else {
+		for _, record := range records {
+			detail := "log=" + record.LogPath
+			if record.LogPath == "" && record.Error != "" {
+				detail = record.Error
+			}
+			fmt.Fprintf(a.stdout, "%s: %s exit=%d %s\n", record.Job, record.Status, record.ExitCode, detail)
 		}
-		return nil
 	}
-	for _, record := range records {
-		detail := "log=" + record.LogPath
-		if record.LogPath == "" && record.Error != "" {
-			detail = record.Error
-		}
-		fmt.Fprintf(a.stdout, "%s: %s exit=%d %s\n", record.Job, record.Status, record.ExitCode, detail)
-	}
-	if failed > 0 {
+	if failed := failedRecords(records); failed > 0 {
 		return jobFailureError{Count: failed}
 	}
 	return nil
@@ -272,13 +275,9 @@ func failedRecords(records []scheduler.RunRecord) int {
 }
 
 func (a *app) runStatus(args []string) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
-	}
-	if fs.NArg() != 0 {
-		return usageError{fmt.Errorf("status takes flags only")}
+	fs := commandFlags("status")
+	if err := parseFlagsOnly(fs, args); err != nil {
+		return err
 	}
 	cfg, paths, err := scheduler.Load(a.config)
 	if err != nil {
@@ -292,12 +291,7 @@ func (a *app) runStatus(args []string) error {
 	if a.json {
 		return writeJSON(a.stdout, map[string]any{"config": paths.ConfigPath, "jobs": cfg.Jobs, "last": last})
 	}
-	names := make([]string, 0, len(cfg.Jobs))
-	for name := range cfg.Jobs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
 		job := cfg.Jobs[name]
 		state := "disabled"
 		detail := ""
@@ -340,10 +334,9 @@ func finishedAtOrAfter(current, previous string) bool {
 func (a *app) runLogs(args []string) error {
 	tail := 80
 	job := ""
-parseArgs:
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--":
+		arg := args[i]
+		if arg == "--" {
 			remaining := args[i+1:]
 			if len(remaining) > 1 || (job != "" && len(remaining) > 0) {
 				return usageError{fmt.Errorf("logs accepts at most one job")}
@@ -351,34 +344,30 @@ parseArgs:
 			if len(remaining) == 1 {
 				job = remaining[0]
 			}
-			break parseArgs
-		case "--tail":
-			if i+1 >= len(args) {
+			break
+		}
+		value, inline := strings.CutPrefix(arg, "--tail=")
+		if arg == "--tail" {
+			i++
+			if i >= len(args) {
 				return usageError{fmt.Errorf("--tail requires a line count")}
 			}
-			parsed, err := parseTail(args[i+1])
-			if err != nil {
-				return usageError{err}
-			}
-			tail = parsed
-			i++
-		default:
-			if strings.HasPrefix(args[i], "--tail=") {
-				parsed, err := parseTail(strings.TrimPrefix(args[i], "--tail="))
-				if err != nil {
-					return usageError{err}
-				}
-				tail = parsed
-				continue
-			}
-			if strings.HasPrefix(args[i], "-") {
-				return usageError{fmt.Errorf("unknown logs flag %q", args[i])}
+			value = args[i]
+		} else if !inline {
+			if strings.HasPrefix(arg, "-") {
+				return usageError{fmt.Errorf("unknown logs flag %q", arg)}
 			}
 			if job != "" {
 				return usageError{fmt.Errorf("logs accepts at most one job")}
 			}
-			job = args[i]
+			job = arg
+			continue
 		}
+		parsed, err := parseTail(value)
+		if err != nil {
+			return usageError{err}
+		}
+		tail = parsed
 	}
 	_, paths, err := scheduler.Load(a.config)
 	if err != nil {
@@ -421,16 +410,12 @@ func parseTail(value string) (int, error) {
 }
 
 func (a *app) runInstall(args []string) error {
-	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("install")
 	backend := fs.String("backend", "auto", "auto|launchd|systemd|windows|cron")
 	every := fs.String("every", "", "schedule interval")
 	dryRun := fs.Bool("dry-run", false, "print install plan only")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
-	}
-	if fs.NArg() != 0 {
-		return usageError{fmt.Errorf("install takes flags only")}
+	if err := parseFlagsOnly(fs, args); err != nil {
+		return err
 	}
 	configPath := a.config
 	paths, err := scheduler.DefaultPaths(configPath)
@@ -476,14 +461,10 @@ func (a *app) runInstall(args []string) error {
 }
 
 func (a *app) runUninstall(args []string) error {
-	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := commandFlags("uninstall")
 	backend := fs.String("backend", "auto", "auto|launchd|systemd|windows")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
-	}
-	if fs.NArg() != 0 {
-		return usageError{fmt.Errorf("uninstall takes flags only")}
+	if err := parseFlagsOnly(fs, args); err != nil {
+		return err
 	}
 	if err := scheduler.Uninstall(*backend); err != nil {
 		return err

@@ -119,15 +119,15 @@ func (seen sqliteTableNames) add(name string) error {
 	return nil
 }
 
-func tableShardDir(table string) (string, error) {
+func validateShardTable(table string) error {
 	table = strings.TrimSpace(table)
 	if table == "" {
-		return "", fmt.Errorf("table name is required")
+		return fmt.Errorf("table name is required")
 	}
 	if filepath.IsAbs(table) || strings.ContainsAny(table, `/\`) || table == "." || table == ".." || strings.Contains(table, "\x00") {
-		return "", fmt.Errorf("table name %q is not safe for snapshot paths", table)
+		return fmt.Errorf("table name %q is not safe for snapshot paths", table)
 	}
-	return filepath.ToSlash(filepath.Join("tables", table)), nil
+	return nil
 }
 
 func tableFileManifests(table TableManifest) []FileManifest {

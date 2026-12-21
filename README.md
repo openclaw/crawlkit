@@ -1,4 +1,4 @@
-# crawlkit 🧰 — one kit, many crawlers
+# crawlkit
 
 ![crawlkit banner](docs/assets/readme-banner.jpg)
 
@@ -93,6 +93,8 @@ See the [package guide](docs/packages.md) for the complete inventory and [Go pac
 
 ## crawlctl
 
+Use `crawlctl --help` for the command list. Run `crawlctl --config PATH --json status` to inspect a specific configuration and its latest job results. The `logs` command prints plain text.
+
 `crawlctl` discovers installed crawl apps through their machine-readable metadata, runs configured refresh jobs under a held OS lock, and records JSONL run history.
 
 Discovery and refresh commands allow two seconds for inherited output pipes to
@@ -101,7 +103,9 @@ keeps a pipe open then produces an error instead of blocking the controller and
 its run lock indefinitely. This does not impose a runtime limit on active jobs
 or terminate descendant processes.
 
-The lock file is persistent: do not remove or replace it to unlock the runner.
+### Run locks and upgrades
+
+The lock file is persistent. Do not remove or replace it to unlock the runner.
 Closing the owning handle or exiting releases the lock. Keep its directory
 private; on Windows, file access follows the directory's ACLs. Unsupported OS
 locking fails closed.
@@ -110,6 +114,8 @@ Stop all old runners before upgrading from PID-file locking. Legacy or ambiguous
 lock contents require an explicit stopped-runner migration: verify all old
 runners are stopped, archive that legacy file once, then start the new runner.
 There is no mixed old/new runner safety or automatic stale-PID reclamation.
+
+### Discovery and run history
 
 Default discovery checks `gitcrawl`, `discrawl`, `notcrawl`, `wacrawl`,
 `telecrawl`, `slacrawl`, `graincrawl`, `imsgcrawl`, `photoscrawl`, and `weicrawl`.
@@ -144,9 +150,12 @@ applies private file permissions before replacing existing content.
 | `logs` | Print recent job logs (`--tail` requires a positive integer) |
 | `install` | Install or render a periodic schedule |
 | `uninstall` | Remove an installed periodic schedule |
+| `preservation` | Upload, inspect, verify or download private backup files |
 
 Use `crawlctl run -- JOB` or `crawlctl logs -- JOB` for job names that look like
 flags. Options before `--` retain their normal behavior; names after it stay literal.
+
+### Schedule installation
 
 The `install` command resolves relative `--config` paths before creating a schedule,
 so the scheduled run uses the same config and log directory from another working directory.

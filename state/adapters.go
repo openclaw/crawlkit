@@ -95,7 +95,7 @@ func NewScoped(db execQuerier) *ScopedStore {
 
 func NewScopedWithClock(db execQuerier, now func() time.Time) *ScopedStore {
 	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
+		now = time.Now
 	}
 	return &ScopedStore{db: db, now: now, mapping: defaultScopedMapping()}
 }
@@ -107,7 +107,7 @@ func NewScopedMapped(db execQuerier, mapping ScopedMapping) (*ScopedStore, error
 	if err != nil {
 		return nil, err
 	}
-	return &ScopedStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Scope, mapping.Cursor, mapping.UpdatedAt)}, nil
+	return &ScopedStore{db: db, now: time.Now, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Scope, mapping.Cursor, mapping.UpdatedAt)}, nil
 }
 
 func (s *ScopedStore) Set(ctx context.Context, scope, cursor string) error {
@@ -164,7 +164,7 @@ func NewCursor(db execQuerier) *CursorStore {
 
 func NewCursorWithClock(db execQuerier, now func() time.Time) *CursorStore {
 	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
+		now = time.Now
 	}
 	return &CursorStore{db: db, now: now, mapping: defaultCursorMapping()}
 }
@@ -176,7 +176,7 @@ func NewCursorMapped(db execQuerier, mapping CursorMapping) (*CursorStore, error
 	if err != nil {
 		return nil, err
 	}
-	return &CursorStore{db: db, now: func() time.Time { return time.Now().UTC() }, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Source, mapping.EntityType, mapping.EntityID, mapping.Cursor, mapping.SyncedAt)}, nil
+	return &CursorStore{db: db, now: time.Now, mapping: mapping, declared: declaredRowIDFields(mapping.Table, mapping.Source, mapping.EntityType, mapping.EntityID, mapping.Cursor, mapping.SyncedAt)}, nil
 }
 
 func (s *CursorStore) Set(ctx context.Context, source, entityType, entityID, cursor string) error {

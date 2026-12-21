@@ -213,6 +213,22 @@ func TestCopyStableCancelAfterSuccessRemovesCopy(t *testing.T) {
 	t.Fatal("copy survived context cancel")
 }
 
+func blockCopyRemoval(t *testing.T, path string) func() {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = f.Close() }
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = os.Chmod(dir, 0o700) }
+}
+
 func TestCopyStableCleanupRetriesAfterRemoveFailure(t *testing.T) {
 	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
 		t.Skip("root bypasses directory permissions")
@@ -225,19 +241,7 @@ func TestCopyStableCleanupRetriesAfterRemoveFailure(t *testing.T) {
 	}
 	defer cleanup()
 	dir := filepath.Dir(path)
-	var release func()
-	if runtime.GOOS == "windows" {
-		f, err := os.Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		release = func() { _ = f.Close() }
-	} else {
-		if err := os.Chmod(dir, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		release = func() { _ = os.Chmod(dir, 0o700) }
-	}
+	release := blockCopyRemoval(t, path)
 	defer release()
 	cleanup()
 	if _, err := os.Stat(path); err != nil {
@@ -570,19 +574,7 @@ func TestCopyStableErrorCleanupRetriesAfterRemoveFailure(t *testing.T) {
 	_, cleanup, err := CopyStable(context.Background(), src, StableOptions{
 		TempDir: parent,
 		Verify: func(_ context.Context, copies []string) error {
-			if runtime.GOOS == "windows" {
-				f, err := os.Open(copies[0])
-				if err != nil {
-					t.Fatal(err)
-				}
-				release = func() { _ = f.Close() }
-			} else {
-				dir := filepath.Dir(copies[0])
-				if err := os.Chmod(dir, 0o500); err != nil {
-					t.Fatal(err)
-				}
-				release = func() { _ = os.Chmod(dir, 0o700) }
-			}
+			release = blockCopyRemoval(t, copies[0])
 			return want
 		},
 	})

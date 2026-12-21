@@ -47,7 +47,7 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	}
 	now := opts.Now
 	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
+		now = time.Now
 	}
 	if err := os.MkdirAll(opts.CacheDir, 0o755); err != nil {
 		return Snapshot{}, fmt.Errorf("create cache dir: %w", err)

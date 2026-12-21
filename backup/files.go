@@ -279,13 +279,17 @@ func loadLocalFileIndex(cfg Config, manifest Manifest) ([]fileIndexRecord, error
 	if err != nil {
 		return nil, err
 	}
-	return readFileIndex(identity, manifest, func(rel string) (io.ReadCloser, error) {
-		shard, err := ResolveShardPath(cfg.Repo, rel)
+	return readFileIndex(identity, manifest, localFileLoader(cfg.Repo))
+}
+
+func localFileLoader(repo string) encryptedFileLoader {
+	return func(rel string) (io.ReadCloser, error) {
+		shard, err := ResolveShardPath(repo, rel)
 		if err != nil {
 			return nil, err
 		}
 		return os.Open(shard) // #nosec G304 -- ResolveShardPath confines manifest-controlled paths below data/.
-	})
+	}
 }
 
 func randomFileShard(repo string) (string, error) {
@@ -315,13 +319,7 @@ func RestoreFiles(ctx context.Context, cfg Config, manifest Manifest, targetRoot
 // RestoreFilesUnder requires every file to be under requiredPrefix, if nonempty.
 // Shard paths and prefix membership are validated before any payload is restored.
 func RestoreFilesUnder(ctx context.Context, cfg Config, manifest Manifest, targetRoot, requiredPrefix string) (int, error) {
-	return restoreFilesProfile(ctx, cfg.CryptoProfile, cfg.Identity, manifest, targetRoot, requiredPrefix, func(rel string) (io.ReadCloser, error) {
-		shard, err := ResolveShardPath(cfg.Repo, rel)
-		if err != nil {
-			return nil, err
-		}
-		return os.Open(shard) // #nosec G304 -- ResolveShardPath confines manifest-controlled paths below data/.
-	})
+	return restoreFilesProfile(ctx, cfg.CryptoProfile, cfg.Identity, manifest, targetRoot, requiredPrefix, localFileLoader(cfg.Repo))
 }
 
 func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPath string, manifest Manifest, targetRoot, requiredPrefix string, load encryptedFileLoader) (int, error) {
@@ -340,7 +338,6 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 	if err != nil {
 		return 0, err
 	}
-	seen := make(map[string]struct{}, len(manifest.Files))
 	prefix := ""
 	if requiredPrefix != "" {
 		prefix, err = cleanFilePath(requiredPrefix)
@@ -352,19 +349,10 @@ func restoreFilesProfile(ctx context.Context, profile CryptoProfile, identityPat
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		record := records[index]
-		logical := record.Path
-		logical, err = cleanFilePath(logical)
-		if err != nil {
-			return 0, err
-		}
+		logical := records[index].Path
 		if prefix != "" && logical != prefix && !strings.HasPrefix(logical, prefix+"/") {
 			return 0, fmt.Errorf("backup file path is outside required prefix %s: %s", prefix, logical)
 		}
-		if _, exists := seen[logical]; exists {
-			return 0, fmt.Errorf("duplicate backup file path: %s", logical)
-		}
-		seen[logical] = struct{}{}
 		if _, err := ResolveShardPath(".", entry.Shard); err != nil {
 			return 0, err
 		}

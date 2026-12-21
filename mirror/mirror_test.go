@@ -201,6 +201,23 @@ func TestEnsureRepoUpdatesExistingOrigin(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoDefaultsToMain(t *testing.T) {
+	remote := filepath.Join(t.TempDir(), "empty.git")
+	if err := run(t.Context(), "", "git", "init", "--bare", "-b", "trunk", remote); err != nil {
+		t.Fatal(err)
+	}
+	for _, origin := range []string{"", remote} {
+		repo := filepath.Join(t.TempDir(), "share")
+		if err := EnsureRepo(t.Context(), Options{RepoPath: repo, Remote: origin}); err != nil {
+			t.Fatal(err)
+		}
+		branch, err := output(t.Context(), repo, "git", "symbolic-ref", "HEAD")
+		if err != nil || strings.TrimSpace(branch) != "refs/heads/main" {
+			t.Fatalf("default branch with remote %q = %q, %v", origin, branch, err)
+		}
+	}
+}
+
 func TestEnsureRepoAppliesPrivateDirectoryMode(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -1191,7 +1208,7 @@ func TestSyncCurrentForWritePreservesLegacyBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A tag with the same name makes symbolic-ref --short report "heads/legacy".
-	if err := run(ctx, repo, "git", "tag", "legacy"); err != nil {
+	if err := run(ctx, repo, "git", "tag", "--no-sign", "legacy"); err != nil {
 		t.Fatal(err)
 	}
 	writeTestCommit(t, ctx, seedOpts, "remote.txt", "remote\n", "archive: remote")

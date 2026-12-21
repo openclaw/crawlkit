@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -439,6 +440,48 @@ func TestFloatingMenuStaysInsideResizedBody(t *testing.T) {
 		}
 		if m.menuRect.h > max(0, height-3) || m.menuRect.h > 0 && (m.menuRect.y < 1 || m.menuRect.y+m.menuRect.h > height-2) {
 			t.Fatalf("height %d: popup outside body: %#v", height, m.menuRect)
+		}
+	}
+}
+
+func TestTableColumnsUseAvailableWidth(t *testing.T) {
+	for _, layout := range []LayoutPreset{LayoutChat, LayoutDocument, LayoutList} {
+		m := model{layoutPreset: layout, sortMode: sortCount, groups: []itemGroup{{Scope: "a"}, {Scope: "b"}}}
+		for _, width := range []int{24, 33, 34, 35, 36, 53, 54, 67, 68, 120} {
+			for _, columns := range [][]tableColumn{m.groupColumns(width), m.memberColumns(width)} {
+				total := len(columns) - 1
+				for _, column := range columns {
+					total += column.Width
+				}
+				last := columns[len(columns)-1]
+				if total != width || last.Key != "title" || last.Width < 1 {
+					t.Fatalf("%v width %d: %#v", layout, width, columns)
+				}
+			}
+		}
+	}
+}
+
+func TestDefaultMemberOrderBreaksTimeTiesBySourceIndex(t *testing.T) {
+	items := []Item{
+		{UpdatedAt: "2026-05-01T00:00:00Z"},
+		{UpdatedAt: "2026-05-02T00:00:00Z"},
+		{UpdatedAt: "2026-05-01T00:00:00Z"},
+		{},
+	}
+	for _, tc := range []struct {
+		layout LayoutPreset
+		want   []int
+	}{
+		{LayoutList, []int{0, 1, 2, 3}},
+		{LayoutChat, []int{0, 2, 1, 3}},
+		{LayoutDocument, []int{1, 0, 2, 3}},
+	} {
+		m := model{items: items, layoutPreset: tc.layout}
+		got := []int{3, 2, 1, 0}
+		m.sortGroupMembers(got)
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("%v order = %v, want %v", tc.layout, got, tc.want)
 		}
 	}
 }

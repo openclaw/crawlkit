@@ -76,15 +76,7 @@ func (m *model) toggleDetailMode() {
 
 func (m *model) cycleGroupMode() {
 	m.showHelp = false
-	order := groupModeCycle(m.layoutPreset)
-	next := order[0]
-	for index, mode := range order {
-		if mode == m.groupMode {
-			next = order[(index+1)%len(order)]
-			break
-		}
-	}
-	m.groupMode = next
+	m.groupMode = nextGroupMode(m.layoutPreset, m.groupMode)
 	m.contextOffset = 0
 	m.applyFilter()
 	m.detailView.GotoTop()

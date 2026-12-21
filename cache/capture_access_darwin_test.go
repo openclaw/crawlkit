@@ -28,19 +28,12 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			path := bundle.Path
-			got, err := os.Stat(path)
+			checkRestrictedCapture(t, selected, bundle.Path)
+			file, err := SnapshotFile(SnapshotOptions{SourcePath: source, CacheDir: spelled, Name: component})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.Stat(filepath.Join(selected, filepath.Base(path)))
-			if err != nil || !os.SameFile(got, want) {
-				t.Fatalf("capture did not select %s: %s, %v", selected, path, err)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil || string(data) != "data" {
-				t.Fatalf("read capture %s: %q, %v", path, data, err)
-			}
+			checkRestrictedCapture(t, selected, file.Path)
 		}
 		// A stale destination sidecar may link to a directory the source
 		// reaches directly. Traversal of its parent requires no metadata.
@@ -141,6 +134,22 @@ func TestCaptureThroughMetadataRestrictedAncestor(t *testing.T) {
 	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestCaptureThroughMetadataRestrictedAncestor$", "--", "capture-access-child", base)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("restricted capture: %v\n%s", err, out)
+	}
+}
+
+func checkRestrictedCapture(t *testing.T, selected, path string) {
+	t.Helper()
+	got, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(filepath.Join(selected, filepath.Base(path)))
+	if err != nil || !os.SameFile(got, want) {
+		t.Fatalf("capture did not select %s: %s, %v", selected, path, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "data" {
+		t.Fatalf("read capture %s: %q, %v", path, data, err)
 	}
 }
 

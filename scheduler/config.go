@@ -78,14 +78,17 @@ func DefaultPaths(configPath string) (Paths, error) {
 	}, nil
 }
 
-const defaultRunnerEvery = "10m"
+const (
+	defaultRunnerEvery = "10m"
+	defaultMaxLogBytes = 10 * 1024 * 1024
+)
 
 func DefaultConfig() Config {
 	return Config{
 		Version: ConfigVersion,
 		Runner: RunnerConfig{
 			Every:       defaultRunnerEvery,
-			MaxLogBytes: 10 * 1024 * 1024,
+			MaxLogBytes: defaultMaxLogBytes,
 		},
 		Jobs: map[string]Job{},
 	}
@@ -136,7 +139,7 @@ func ApplyDefaults(cfg *Config) {
 		cfg.Runner.Every = defaultRunnerEvery
 	}
 	if cfg.Runner.MaxLogBytes == 0 {
-		cfg.Runner.MaxLogBytes = 10 * 1024 * 1024
+		cfg.Runner.MaxLogBytes = defaultMaxLogBytes
 	}
 	if cfg.Jobs == nil {
 		cfg.Jobs = map[string]Job{}

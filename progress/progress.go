@@ -65,29 +65,22 @@ func (t *Tracker) Add(delta int64, attrs ...any) {
 	if t == nil || delta == 0 {
 		return
 	}
-	now := t.now()
-	t.mu.Lock()
-	delta = min(delta, math.MaxInt64-t.done)
-	done := clampDone(t.done+delta, t.total)
-	t.done = done
-	shouldLog := t.shouldLogLocked(done, now)
-	if shouldLog {
-		t.lastDone = done
-		t.lastLog = now
-	}
-	t.mu.Unlock()
-	if shouldLog {
-		t.log("progress", now, done, attrs)
-	}
+	t.update(delta, true, attrs)
 }
 
 func (t *Tracker) Set(done int64, attrs ...any) {
-	if t == nil {
-		return
+	if t != nil {
+		t.update(done, false, attrs)
 	}
+}
+
+func (t *Tracker) update(value int64, increment bool, attrs []any) {
 	now := t.now()
 	t.mu.Lock()
-	done = clampDone(done, t.total)
+	if increment {
+		value = t.done + min(value, math.MaxInt64-t.done)
+	}
+	done := clampDone(value, t.total)
 	t.done = done
 	shouldLog := t.shouldLogLocked(done, now)
 	if shouldLog {
@@ -167,12 +160,7 @@ func Percent(done, total int64) string {
 	if total <= 0 {
 		return ""
 	}
-	if done < 0 {
-		done = 0
-	}
-	if done > total {
-		done = total
-	}
+	done = clampDone(done, total)
 	return fmt.Sprintf("%.1f", float64(done)*100/float64(total))
 }
 
