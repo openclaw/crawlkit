@@ -29,7 +29,6 @@ func seedFixture(t *testing.T) (SlackSeedManifest, [][]byte) {
 				Index: len(bodies), ExpectedCursor: seedPreviousCursor(m.SeedID, len(bodies)),
 				Changes: []Change{{Table: name, Operation: "upsert", Key: []ChangeValue{{Kind: "null"}},
 					Row: []ChangeValue{{Kind: "null"}, changeText(""), changeText("☃\x00tail"), changeInteger("9223372036854775807"), changeInteger("-9223372036854775808")}}}}
-			// Raw seed rows retain multiplicity, even for an ambiguous NULL key.
 			c.Changes = append(c.Changes, c.Changes[0])
 			body, err := EncodeSlackSeedChunk(c)
 			if err != nil {
@@ -103,7 +102,6 @@ func TestSlackSeedPlanH0HashOrderAndRowFidelity(t *testing.T) {
 			t.Fatal("nullable key multiplicity/scalars were lost")
 		}
 	}
-	// Caller-owned metadata cannot change future validation.
 	copy := p.Manifest()
 	copy.Scope.ChannelIDs[0] = "OTHER"
 	copy.Tables[0].Chunks[0].SHA256 = strings.Repeat("0", 64)
@@ -171,8 +169,6 @@ func TestSlackSeedManifestValidation(t *testing.T) {
 			}
 		})
 	}
-	// Max chunks is a protocol bound; rows cannot overflow the sum even when
-	// callers supply a huge canonical row count in the manifest.
 	m, _ := seedFixture(t)
 	for i := range m.Tables {
 		m.Tables[i].Rows, m.Tables[i].SHA256, m.Tables[i].Chunks = "0", seedDigest(nil), []SeedChunkInfo{}
@@ -248,8 +244,6 @@ func seedSend(ctx context.Context, c *Client, archive string, p *SlackSeedPlan, 
 
 func TestSlackSeedClientExactBytesReplayAndReceipts(t *testing.T) {
 	m, chunks := seedFixture(t)
-	// Noncanonical accepted bytes must be sent and hashed unchanged, including
-	// unsorted scope channels. Sender sorting is only an encoding convenience.
 	chunks[0] = append([]byte("\n"), chunks[0]...)
 	m.Tables[0].Chunks[0].Bytes, m.Tables[0].Chunks[0].SHA256 = len(chunks[0]), seedDigest(chunks[0])
 	m.Tables[0].SHA256 = seedTableHash(m.Tables[0].Chunks)

@@ -22,8 +22,6 @@ func githubSeedFixture(t *testing.T) (GitHubSeedManifest, [][]byte) {
 	m.NativeThrough = "gitcrawl-native-v1:0123456789abcdef0123456789abcdef:1:83:0:0:" + m.ScopeSHA256 + ":" + m.NativeSHA256
 
 	var bodies [][]byte
-	// Rows exercise wire fidelity; native column/key interpretation stays in
-	// Gitcrawl and its receiver, so this fixture does not copy their schema.
 	for _, name := range githubSeedTables {
 		table := SeedTable{Name: name, Rows: "0", SHA256: seedDigest(nil), Chunks: []SeedChunkInfo{}}
 		if name == "repositories" || name == "comments" {
@@ -32,7 +30,6 @@ func githubSeedFixture(t *testing.T) (GitHubSeedManifest, [][]byte) {
 				Changes: []Change{{Table: name, Operation: "upsert", Key: []ChangeValue{{Kind: "null"}},
 					Row: []ChangeValue{{Kind: "null"}, changeText(""), changeText("☃\x00tail"), changeInteger("9223372036854775807"), changeInteger("-9223372036854775808"),
 						changeText(`{"raw":"private\u0000evidence"}`), changeText("2026-11-14T01:02:03.123456789Z")}}}}
-			// Raw seed rows retain multiplicity, even for an ambiguous NULL key.
 			c.Changes = append(c.Changes, c.Changes[0])
 			body, err := EncodeGitHubSeedChunk(c)
 			if err != nil {
@@ -99,7 +96,6 @@ func TestGitHubSeedPlanH0HashOrderAndRowFidelity(t *testing.T) {
 			t.Fatal("native scalar, raw evidence or publication precision changed")
 		}
 	}
-	// Caller-owned metadata cannot change future validation.
 	copy := p.Manifest()
 	copy.Tables[0].Chunks[0].SHA256 = strings.Repeat("0", 64)
 	if _, err := p.ValidateChunk(chunks[0]); err != nil {
@@ -250,8 +246,6 @@ func TestGitHubSeedClientExactBytesReplayAndReceipts(t *testing.T) {
 func testGitHubSeedClientExactBytesReplayAndReceipts(t *testing.T, fixture func(*testing.T) (GitHubSeedManifest, [][]byte)) {
 	t.Helper()
 	m, chunks := fixture(t)
-	// Noncanonical accepted bytes must be sent and hashed unchanged, including
-	// whitespace. Sender encoding is only a convenience.
 	chunks[0] = append([]byte("\n"), chunks[0]...)
 	m.Tables[0].Chunks[0].Bytes, m.Tables[0].Chunks[0].SHA256 = len(chunks[0]), seedDigest(chunks[0])
 	m.Tables[0].SHA256 = seedTableHash(m.Tables[0].Chunks)

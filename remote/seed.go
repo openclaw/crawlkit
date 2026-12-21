@@ -73,7 +73,6 @@ func validateSeedTables(tables []SeedTable, names []string) ([]seedDescriptor, e
 			if chunk.Rows < 1 || chunk.Rows > MaxChanges || chunk.Bytes < 1 || chunk.Bytes > MaxChangeBytes || !seedHex(chunk.SHA256, sha256.Size) {
 				return nil, errors.New("invalid seed chunk rows/bytes/hash")
 			}
-			// At most 8192 * 500 rows; bounded before addition, even on 32-bit.
 			rows += int64(chunk.Rows)
 			digest, _ := hex.DecodeString(chunk.SHA256)
 			_, _ = hash.Write(digest)
