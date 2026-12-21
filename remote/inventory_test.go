@@ -56,8 +56,6 @@ func inventoryTestEntry(t *testing.T, c *InventoryCodec, table string, key, row 
 	return InventoryEntry{Table: table, Key: k, RowSHA256: h}
 }
 
-// Literal vectors were independently framed with big-endian uint64 lengths.
-// These are protocol fixtures, not hashes computed from the implementation.
 func TestInventoryGolden(t *testing.T) {
 	c := inventoryTestCodec(t)
 	vectors := []struct {
@@ -73,7 +71,6 @@ func TestInventoryGolden(t *testing.T) {
 	var entries []InventoryEntry
 	for _, v := range vectors {
 		id := inventoryTestValue("integer", v.id)
-		// Duplicate provider IDs do not merge different declared native keys.
 		e := inventoryTestEntry(t, c, "rows", []ChangeValue{id}, []ChangeValue{id, inventoryTestValue("text", "duplicate"), v.body})
 		if hex.EncodeToString(e.Key) != v.keyHex || hex.EncodeToString(e.RowSHA256[:]) != v.rowHash {
 			t.Fatalf("golden %s: key=%x row=%x", v.id, e.Key, e.RowSHA256)
