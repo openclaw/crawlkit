@@ -89,7 +89,6 @@ func validatePreservationManifest(m PreservationManifest, app, archive string) e
 		if !validPreservationPath(file.Path) || file.Size < 1 || !validSQLiteBundleSHA256(file.SHA256, true) || len(file.Chunks) < 1 {
 			return errors.New("invalid preservation file")
 		}
-		// Restore names must also be unambiguous on case-insensitive filesystems.
 		name := strings.ToLower(file.Path)
 		for _, prior := range paths {
 			if name == prior || strings.HasPrefix(name, prior+"/") || strings.HasPrefix(prior, name+"/") {
@@ -148,7 +147,6 @@ func PlanPreservation(ctx context.Context, app, archive string, sources []Preser
 			return m, err
 		}
 		m.Files = append(m.Files, file)
-		// Check accumulated bounds before hashing the next source.
 		if err := validatePreservationManifest(m, app, archive); err != nil {
 			return m, err
 		}
