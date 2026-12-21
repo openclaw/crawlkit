@@ -6,6 +6,7 @@ capacity:
   strategy: most-available
   fallback: on-demand-after-120s
   hints: true
+  minMemoryMiB: 4096
   regions:
     - eu-west-1
     - eu-west-2
