@@ -29,7 +29,6 @@ func prepareIncrementalWork(plan ImportPlan, current map[string]TableManifest) (
 		if !ok {
 			return nil, fmt.Errorf("planned table %q is not in the current manifest", planned.Table.Name)
 		}
-		// Plans select work; only Current supplies its authoritative metadata.
 		planned.Table = table
 		if planned.Mode == TableImportFiles {
 			var err error
@@ -42,8 +41,6 @@ func prepareIncrementalWork(plan ImportPlan, current map[string]TableManifest) (
 		if err != nil {
 			return nil, err
 		}
-		// Own the operative file slices so hooks cannot change the validated
-		// selection through caller inputs. Keep legacy metadata genuinely absent.
 		table.File = ""
 		table.Files = fileManifestPaths(files)
 		if len(table.FileManifests) > 0 {
@@ -56,9 +53,6 @@ func prepareIncrementalWork(plan ImportPlan, current map[string]TableManifest) (
 	return work, nil
 }
 
-// Generic DELETE and INSERT OR REPLACE can change rows in tables omitted by
-// an incremental plan. Inspect the destination before any caller hooks mutate it.
-// Dependency-aware custom callbacks retain responsibility for their own writes.
 func checkIncrementalDependencies(ctx context.Context, tx *sql.Tx, work []tableImportWork, opts IncrementalImportOptions) error {
 	type target struct {
 		name                string
@@ -88,8 +82,6 @@ func checkIncrementalDependencies(ctx context.Context, tx *sql.Tx, work []tableI
 		return nil
 	}
 
-	// SQLite resolves identifiers using ASCII folding even if an application
-	// installs a different NOCASE collation for text values.
 	rows, err := tx.QueryContext(ctx, `select 'main', name, '' from main.sqlite_schema where type='table'
 union all select 'shadow', name, '' from temp.sqlite_schema where type in ('table','view')
 union all select 'trigger', tbl_name, name from main.sqlite_schema where type='trigger'
@@ -178,8 +170,6 @@ where s.type='table' and f.on_delete in ('CASCADE','SET NULL','SET DEFAULT')`)
 	return rows.Err()
 }
 
-// An ordinary PRAGMA statement also works when the application has occupied the
-// table-valued pragma's name. The table argument is a quoted SQLite string.
 func inspectTableForeignKeys(ctx context.Context, tx *sql.Tx, table string, record func(parent, child, action string)) error {
 	rows, err := tx.QueryContext(ctx, "PRAGMA main.foreign_key_list('"+strings.ReplaceAll(table, "'", "''")+"')")
 	if err != nil {
