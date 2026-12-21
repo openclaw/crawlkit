@@ -11,8 +11,6 @@ func TestSidecarOverlapAtUNCShare(t *testing.T) {
 	source := `\\server\share\source`
 	pack := `\\SERVER\SHARE\pack`
 	target := filepath.Join(pack, "assets")
-	// Give each accessible directory a real, distinct identity. Looking up
-	// either spelling of the share root itself must be unnecessary.
 	entries := make(map[string]os.FileInfo)
 	for _, path := range []string{source, pack, target} {
 		local := filepath.Join(base, filepath.Base(path))
@@ -28,6 +26,9 @@ func TestSidecarOverlapAtUNCShare(t *testing.T) {
 	stat := func(path string) (os.FileInfo, error) {
 		if info, ok := entries[path]; ok {
 			return info, nil
+		}
+		if path == filepath.Dir(source) || path == filepath.Dir(pack) {
+			t.Errorf("looked up denied share root %q", path)
 		}
 		return nil, os.ErrPermission
 	}
