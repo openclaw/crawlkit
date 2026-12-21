@@ -73,7 +73,6 @@ func marshalManifest(manifest Manifest) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// JSON encoding repairs invalid UTF-8, which can change paths or merge keys.
 	if err := validateExportValue(reflect.ValueOf(manifest), 0); err != nil {
 		return nil, err
 	}

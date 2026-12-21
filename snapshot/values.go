@@ -149,8 +149,6 @@ func encodeSnapshotRow(row map[string]any, blobs map[string]string) ([]byte, err
 	if len(data)+1 > maxSnapshotRowBytes {
 		return nil, fmt.Errorf("snapshot row exceeds %d bytes including newline", maxSnapshotRowBytes)
 	}
-	// Marshal detects cycles/unsupported values first. Inspect original strings
-	// before accepting its output, since the encoder silently repairs UTF-8.
 	if err := validateExportValue(reflect.ValueOf(row), 0); err != nil {
 		return nil, err
 	}
@@ -168,8 +166,6 @@ func validateExportValue(value reflect.Value, depth int) error {
 		return errors.New("snapshot value exceeds supported nesting")
 	}
 	if value.CanInterface() {
-		// Explicit caller encoders own their transformation; their JSON output
-		// still passes the same numeric and text validation above.
 		if _, ok := value.Interface().(json.Marshaler); ok {
 			return nil
 		}

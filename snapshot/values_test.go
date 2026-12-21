@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -236,6 +238,32 @@ func TestExportExplicitFilterTransformations(t *testing.T) {
 	}
 	if _, err := Export(context.Background(), opts); err != nil {
 		t.Fatalf("transaction filter removal: %v", err)
+	}
+}
+
+func TestSnapshotWriterReturnsMarshalErrorBeforeTextValidation(t *testing.T) {
+	value := []any{"invalid\xff", make(chan int)}
+	_, err := encodeSnapshotRow(map[string]any{"value": value}, nil)
+	var unsupported *json.UnsupportedTypeError
+	if !errors.As(err, &unsupported) || unsupported.Type != reflect.TypeFor[chan int]() {
+		t.Fatalf("want JSON marshal error for channel, got %v", err)
+	}
+}
+
+func TestSnapshotWriterAcceptsExplicitMarshalers(t *testing.T) {
+	data, err := encodeSnapshotRow(map[string]any{
+		"json": json.RawMessage(`"from JSON"`),
+		"text": net.IPv4(192, 0, 2, 1),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := decodeSnapshotRow(data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row["json"] != "from JSON" || row["text"] != "192.0.2.1" {
+		t.Fatalf("unexpected decoded row: %v", row)
 	}
 }
 
