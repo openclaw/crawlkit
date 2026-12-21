@@ -294,7 +294,6 @@ func WriteTOML(path string, src any, perm os.FileMode) error {
 		return fmt.Errorf("marshal toml: %w", err)
 	}
 	resolved := ExpandHome(path)
-	// Reject a known process file-size limit before discarding the old TOML.
 	if err := checkFileSizeLimit(len(data)); err != nil {
 		return &os.PathError{Op: "write", Path: resolved, Err: err}
 	}
@@ -308,8 +307,6 @@ func WriteTOML(path string, src any, perm os.FileMode) error {
 	if perm == 0 {
 		perm = 0o600
 	}
-	// Apply permissions before truncation so replacement secrets are never
-	// written using a pre-existing file's more permissive mode.
 	file, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE|configWriteFlags, perm)
 	if err != nil {
 		return err

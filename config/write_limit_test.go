@@ -51,12 +51,18 @@ func TestWriteTOMLPreservesConfigOverFileSizeLimit(t *testing.T) {
 			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Chmod(path, 0o640); err != nil {
+				t.Fatal(err)
+			}
 			cmd := exec.Command(os.Args[0], run, "--", path, cap)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("limited writer: %v\n%s", err, out)
 			}
 			if data, err := os.ReadFile(path); err != nil || string(data) != original {
 				t.Fatalf("config after refused write = %q, %v", data, err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+				t.Fatalf("config mode after refused write = %v, %v, want 0640", info, err)
 			}
 		})
 	}
