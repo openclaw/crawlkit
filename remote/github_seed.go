@@ -59,12 +59,9 @@ type GitHubSeedComplete struct {
 	ExpectedCursor string `json:"expected_cursor"`
 }
 
-// GitHubSeedPlan owns a once-validated immutable manifest and indexed chunk
-// descriptors. Reuse it across chunk calls; no whole-manifest scans are needed.
 type GitHubSeedPlan struct {
 	manifest GitHubSeedManifest
-	digest   string
-	chunks   []seedDescriptor
+	seedBinding
 }
 
 var githubSeedTables = [...]string{
@@ -93,31 +90,26 @@ func EncodeGitHubSeedManifest(m GitHubSeedManifest) ([]byte, error) {
 }
 
 func EncodeGitHubSeedChunk(chunk GitHubSeedChunk) ([]byte, error) {
-	if err := validateGitHubSeedChunk(chunk); err != nil {
+	if err := githubProtocol.validateChunk(seedChunk(chunk)); err != nil {
 		return nil, err
 	}
 	return encodeSeed(chunk)
 }
 
 func EncodeGitHubSeedComplete(complete GitHubSeedComplete) ([]byte, error) {
-	if err := validateGitHubSeedComplete(complete); err != nil {
+	if err := githubProtocol.validateComplete(seedComplete(complete)); err != nil {
 		return nil, err
 	}
 	return encodeSeed(complete)
 }
 
-func validateGitHubSeedIdentity(contract, app, archive, binding, seedID string) error {
-	if contract != GitHubSeedContract || app != "gitcrawl" {
-		return errors.New("unsupported GitHub seed contract/app")
-	}
-	if !changeMetadata(archive, maxChangeIDBytes, false) || !changeMetadata(binding, maxChangeIDBytes, false) || !seedHex(seedID, 16) {
-		return errors.New("invalid GitHub seed archive/binding/ID")
-	}
-	return nil
+var githubProtocol = seedProtocol{
+	name: "GitHub", app: "gitcrawl", contract: GitHubSeedContract,
+	tables: append(githubSeedTables[:], githubClusterSeedTables[:]...),
 }
 
 func validateGitHubSeedManifest(m GitHubSeedManifest) ([]seedDescriptor, error) {
-	if err := validateGitHubSeedIdentity(m.Contract, m.App, m.Archive, m.BindingID, m.SeedID); err != nil {
+	if err := githubProtocol.validateIdentity(m.Contract, m.App, m.Archive, m.BindingID, m.SeedID); err != nil {
 		return nil, err
 	}
 	if (m.Profile != "gitcrawl-private-report-v1" && m.Profile != "gitcrawl.public-durable-cluster-context/v1" && m.Profile != GitHubRetainedSnapshotProfile) || m.NativeSchema != 16 {
@@ -155,84 +147,31 @@ func validateGitHubSeedManifest(m GitHubSeedManifest) ([]seedDescriptor, error) 
 	return validateSeedTables(m.Tables, githubSeedTables[:])
 }
 
-func validateGitHubSeedChunk(c GitHubSeedChunk) error {
-	if err := validateGitHubSeedIdentity(c.Contract, c.App, c.Archive, c.BindingID, c.SeedID); err != nil {
-		return err
+func (p *GitHubSeedPlan) binding() *seedBinding {
+	if p == nil {
+		return nil
 	}
-	tables := append(githubSeedTables[:], githubClusterSeedTables[:]...)
-	return validateSeedRows(c.Index, c.ExpectedCursor, c.SeedID, c.Changes, tables)
+	return &p.seedBinding
 }
 
-func validateGitHubSeedComplete(c GitHubSeedComplete) error {
-	if err := validateGitHubSeedIdentity(c.Contract, c.App, c.Archive, c.BindingID, c.SeedID); err != nil {
-		return err
-	}
-	if !seedHex(c.ManifestSHA256, sha256.Size) || !changeMetadata(c.ExpectedCursor, maxChangeCursorBytes, false) {
-		return errors.New("invalid seed completion manifest hash/cursor")
-	}
-	return nil
-}
-
-// ValidateChunk checks one exact body against its indexed manifest descriptor.
-// It preserves NULL/duplicate natural keys. Downstream profile validation and
-// baseline eligibility must separately qualify those keys, not discard rows.
 func (p *GitHubSeedPlan) ValidateChunk(body []byte) (GitHubSeedChunk, error) {
-	c, err := DecodeGitHubSeedChunk(body)
-	if err != nil {
-		return GitHubSeedChunk{}, err
-	}
-	m := p.manifest
-	if c.Archive != m.Archive || c.BindingID != m.BindingID || c.SeedID != m.SeedID || c.Index >= len(p.chunks) {
-		return GitHubSeedChunk{}, errors.New("seed chunk does not match manifest identity/index")
-	}
-	d := p.chunks[c.Index]
-	if len(c.Changes) != d.Rows || len(body) != d.Bytes || seedDigest(body) != d.SHA256 || c.Changes[0].Table != d.table {
-		return GitHubSeedChunk{}, errors.New("seed chunk does not match manifest table/count/bytes/hash")
-	}
-	return c, nil
+	chunk, err := githubProtocol.checkChunk(p.binding(), body)
+	return GitHubSeedChunk(chunk), err
 }
 
 func (p *GitHubSeedPlan) ValidateComplete(body []byte) (GitHubSeedComplete, error) {
-	c, err := DecodeGitHubSeedComplete(body)
-	if err != nil {
-		return GitHubSeedComplete{}, err
-	}
-	m := p.manifest
-	if c.Archive != m.Archive || c.BindingID != m.BindingID || c.SeedID != m.SeedID || c.ManifestSHA256 != p.digest || c.ExpectedCursor != seedPreviousCursor(m.SeedID, len(p.chunks)) {
-		return GitHubSeedComplete{}, errors.New("seed completion does not match manifest/hash/final cursor")
-	}
-	return c, nil
+	complete, err := githubProtocol.checkComplete(p.binding(), body)
+	return GitHubSeedComplete(complete), err
 }
 
-// BeginGitHubSeed sends the plan's exact persisted manifest bytes. All seed
-// methods reuse credential transport and exact receipt validation, with no
-// implicit retries, registration, capability advertisement or activation.
 func (c *Client) BeginGitHubSeed(ctx context.Context, archive string, p *GitHubSeedPlan, body []byte) (SeedReceipt, error) {
-	if p == nil || p.digest == "" || seedDigest(body) != p.digest || p.manifest.Archive != strings.TrimSpace(archive) {
-		return SeedReceipt{}, errors.New("seed manifest bytes/route do not match plan")
-	}
-	return c.sendChangeRequest(ctx, archivePath("gitcrawl", archive, "seeds"), body, "gitcrawl", p.manifest.Archive, p.manifest.BindingID, seedBatchID(p.manifest.SeedID, "begin"))
+	return githubProtocol.beginSeed(ctx, c, archive, p.binding(), body)
 }
 
 func (c *Client) ApplyGitHubSeedChunk(ctx context.Context, archive string, p *GitHubSeedPlan, body []byte) (SeedReceipt, error) {
-	if p == nil || p.digest == "" || p.manifest.Archive != strings.TrimSpace(archive) {
-		return SeedReceipt{}, errors.New("seed route does not match plan")
-	}
-	chunk, err := p.ValidateChunk(body)
-	if err != nil {
-		return SeedReceipt{}, err
-	}
-	index := strconv.Itoa(chunk.Index)
-	return c.sendChangeRequest(ctx, archivePath("gitcrawl", archive, "seeds/"+chunk.SeedID+"/chunks/"+index), body, chunk.App, chunk.Archive, chunk.BindingID, seedBatchID(chunk.SeedID, index))
+	return githubProtocol.applySeedChunk(ctx, c, archive, p.binding(), body)
 }
 
 func (c *Client) CompleteGitHubSeed(ctx context.Context, archive string, p *GitHubSeedPlan, body []byte) (SeedReceipt, error) {
-	if p == nil || p.digest == "" || p.manifest.Archive != strings.TrimSpace(archive) {
-		return SeedReceipt{}, errors.New("seed route does not match plan")
-	}
-	complete, err := p.ValidateComplete(body)
-	if err != nil {
-		return SeedReceipt{}, err
-	}
-	return c.sendChangeRequest(ctx, archivePath("gitcrawl", archive, "seeds/"+complete.SeedID+"/complete"), body, complete.App, complete.Archive, complete.BindingID, seedBatchID(complete.SeedID, "complete"))
+	return githubProtocol.completeSeed(ctx, c, archive, p.binding(), body)
 }

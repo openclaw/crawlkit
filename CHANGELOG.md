@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return an error instead of panicking when validating a chunk or completion against a nil GitHub or Slack seed plan.
+
 - Give routine Go module and GitHub Actions updates a seven-day Dependabot cooldown.
 
 - Reduce sorting and memory use when exact vector search returns a short list from a large candidate set. Equal scores keep their previous ordering.

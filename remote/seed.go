@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,6 +29,9 @@ type SeedChunkInfo struct {
 // SeedReceipt shares the exact-byte receipt contract. Only a receiver-qualified
 // completion receipt can establish a baseline; begin/chunk receipts cannot.
 type SeedReceipt = ChangeReceipt
+
+type seedChunk GitHubSeedChunk
+type seedComplete GitHubSeedComplete
 
 type seedDescriptor struct {
 	table string
@@ -114,4 +118,102 @@ func cloneSeedTables(tables []SeedTable) []SeedTable {
 		tables[i].Chunks = slices.Clone(tables[i].Chunks)
 	}
 	return tables
+}
+
+type seedProtocol struct {
+	name, app, contract string
+	tables              []string
+}
+
+func (s seedProtocol) validateIdentity(contract, app, archive, binding, seedID string) error {
+	if contract != s.contract || app != s.app {
+		return errors.New("unsupported " + s.name + " seed contract/app")
+	}
+	if !changeMetadata(archive, maxChangeIDBytes, false) || !changeMetadata(binding, maxChangeIDBytes, false) || !seedHex(seedID, 16) {
+		return errors.New("invalid " + s.name + " seed archive/binding/ID")
+	}
+	return nil
+}
+
+func (s seedProtocol) validateChunk(c seedChunk) error {
+	if err := s.validateIdentity(c.Contract, c.App, c.Archive, c.BindingID, c.SeedID); err != nil {
+		return err
+	}
+	return validateSeedRows(c.Index, c.ExpectedCursor, c.SeedID, c.Changes, s.tables)
+}
+
+func (s seedProtocol) validateComplete(c seedComplete) error {
+	if err := s.validateIdentity(c.Contract, c.App, c.Archive, c.BindingID, c.SeedID); err != nil {
+		return err
+	}
+	if !seedHex(c.ManifestSHA256, sha256.Size) || !changeMetadata(c.ExpectedCursor, maxChangeCursorBytes, false) {
+		return errors.New("invalid seed completion manifest hash/cursor")
+	}
+	return nil
+}
+
+type seedBinding struct {
+	archive, bindingID, seedID string
+	digest                     string
+	chunks                     []seedDescriptor
+}
+
+func (s seedProtocol) checkChunk(p *seedBinding, body []byte) (seedChunk, error) {
+	c, err := s.decodeChunk(body)
+	if err != nil {
+		return seedChunk{}, err
+	}
+	if p == nil || c.Archive != p.archive || c.BindingID != p.bindingID || c.SeedID != p.seedID || c.Index >= len(p.chunks) {
+		return seedChunk{}, errors.New("seed chunk does not match manifest identity/index")
+	}
+	d := p.chunks[c.Index]
+	if len(c.Changes) != d.Rows || len(body) != d.Bytes || seedDigest(body) != d.SHA256 || c.Changes[0].Table != d.table {
+		return seedChunk{}, errors.New("seed chunk does not match manifest table/count/bytes/hash")
+	}
+	return c, nil
+}
+
+func (s seedProtocol) checkComplete(p *seedBinding, body []byte) (seedComplete, error) {
+	c, err := s.decodeComplete(body)
+	if err != nil {
+		return seedComplete{}, err
+	}
+	if p == nil || c.Archive != p.archive || c.BindingID != p.bindingID || c.SeedID != p.seedID || c.ManifestSHA256 != p.digest || c.ExpectedCursor != seedPreviousCursor(p.seedID, len(p.chunks)) {
+		return seedComplete{}, errors.New("seed completion does not match manifest/hash/final cursor")
+	}
+	return c, nil
+}
+
+func (p *seedBinding) matches(archive string) bool {
+	return p != nil && p.digest != "" && p.archive == strings.TrimSpace(archive)
+}
+
+func (s seedProtocol) beginSeed(ctx context.Context, c *Client, archive string, p *seedBinding, body []byte) (SeedReceipt, error) {
+	if !p.matches(archive) || seedDigest(body) != p.digest {
+		return SeedReceipt{}, errors.New("seed manifest bytes/route do not match plan")
+	}
+	return c.sendChangeRequest(ctx, archivePath(s.app, archive, "seeds"), body, s.app, p.archive, p.bindingID, seedBatchID(p.seedID, "begin"))
+}
+
+func (s seedProtocol) applySeedChunk(ctx context.Context, c *Client, archive string, p *seedBinding, body []byte) (SeedReceipt, error) {
+	if !p.matches(archive) {
+		return SeedReceipt{}, errors.New("seed route does not match plan")
+	}
+	chunk, err := s.checkChunk(p, body)
+	if err != nil {
+		return SeedReceipt{}, err
+	}
+	index := strconv.Itoa(chunk.Index)
+	return c.sendChangeRequest(ctx, archivePath(chunk.App, archive, "seeds/"+chunk.SeedID+"/chunks/"+index), body, chunk.App, chunk.Archive, chunk.BindingID, seedBatchID(chunk.SeedID, index))
+}
+
+func (s seedProtocol) completeSeed(ctx context.Context, c *Client, archive string, p *seedBinding, body []byte) (SeedReceipt, error) {
+	if !p.matches(archive) {
+		return SeedReceipt{}, errors.New("seed route does not match plan")
+	}
+	complete, err := s.checkComplete(p, body)
+	if err != nil {
+		return SeedReceipt{}, err
+	}
+	return c.sendChangeRequest(ctx, archivePath(complete.App, archive, "seeds/"+complete.SeedID+"/complete"), body, complete.App, complete.Archive, complete.BindingID, seedBatchID(complete.SeedID, "complete"))
 }

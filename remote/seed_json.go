@@ -45,3 +45,29 @@ func decodeSeedObject(body []byte, required string, target any) (map[string]json
 	}
 	return fields, nil
 }
+
+func (s seedProtocol) decodeChunk(body []byte) (seedChunk, error) {
+	var c seedChunk
+	fields, err := decodeSeedObject(body, "contract app archive binding_id seed_id index expected_cursor changes", &c)
+	if err != nil {
+		return seedChunk{}, err
+	}
+	if err := validateChangesJSON(fields["changes"]); err != nil {
+		return seedChunk{}, err
+	}
+	if err := s.validateChunk(c); err != nil {
+		return seedChunk{}, err
+	}
+	return c, nil
+}
+
+func (s seedProtocol) decodeComplete(body []byte) (seedComplete, error) {
+	var c seedComplete
+	if _, err := decodeSeedObject(body, "contract app archive binding_id seed_id manifest_sha256 expected_cursor", &c); err != nil {
+		return seedComplete{}, err
+	}
+	if err := s.validateComplete(c); err != nil {
+		return seedComplete{}, err
+	}
+	return c, nil
+}

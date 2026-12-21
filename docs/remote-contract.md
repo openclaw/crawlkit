@@ -116,6 +116,12 @@ the outbox and advances its native cursor. On an unknown HTTP outcome, retain an
 replay the same persisted bytes; do not capture a replacement first. The client
 does not automatically retry, allocate IDs, register bindings or activate workers.
 
+## Seed plan validation
+
+For both Slack and GitHub, call `ValidateChunk` and `ValidateComplete` on the plan
+returned by the manifest decoder. Both methods check the envelope first and
+return an error for a nil or uninitialized plan.
+
 ## Optional private Slack seed contract
 
 `SlackSeedManifest`, `SlackSeedChunk` and `SlackSeedComplete` describe
