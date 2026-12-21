@@ -43,7 +43,6 @@ func TestWriteTOMLRejectsFIFO(t *testing.T) {
 					t.Error("accepted a FIFO as a config file")
 				}
 			case <-time.After(2 * time.Second):
-				// Let a regressed writer return before removing its fixture.
 				reader := openReader()
 				defer reader.Close()
 				select {
