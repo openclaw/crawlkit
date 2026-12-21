@@ -56,7 +56,7 @@ func TestGitHubNativeAnchorRejectsMalformed(t *testing.T) {
 			fields[i] = append(fields[i], "0")
 		}
 	}
-	fields[5] = append(fields[5], "1") // floor cannot exceed H0.
+	fields[5] = append(fields[5], "1")
 	for i, values := range fields {
 		for _, value := range values {
 			parts := strings.Split(valid, ":")
