@@ -143,8 +143,6 @@ func New[P, R any](queue Queue[P, R], handler Handler[P, R], opts Options) (*Run
 	if opts.StoreTimeout == 0 {
 		opts.StoreTimeout = 5 * time.Second
 	}
-	// Every result may need both a bounded store operation and failure cleanup. No heartbeat
-	// is necessary: the lease covers processing plus the entire completion budget.
 	availableOperations := (time.Duration(1<<63-1) - opts.TaskTimeout) / opts.StoreTimeout
 	if availableOperations < 2 || uint64(opts.BatchSize) > uint64((availableOperations-2)/2) {
 		return nil, errors.New("worker lease budget overflows duration")
@@ -247,7 +245,7 @@ func (r *Runner[P, R]) loop(ctx context.Context) {
 			}
 			continue
 		}
-		if len(jobs) > r.opts.BatchSize { // A broken adapter must not bypass the bound.
+		if len(jobs) > r.opts.BatchSize {
 			r.problem("queue_batch_limit_exceeded")
 			r.releaseBatch(ctx, jobs)
 			if !r.wait(ctx, r.opts.PollEvery, false) {
@@ -437,8 +435,6 @@ func (r *Runner[P, R]) backoff(attempt int) time.Duration {
 	return delay + jitter
 }
 
-// A persistence error releases the current claim. If the run is canceled
-// during that call, its unfinished suffix uses the same cleanup deadline.
 func (r *Runner[P, R]) releaseAfterStoreError(parent context.Context, pending []Job[P]) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), r.opts.StoreTimeout)
 	defer cancel()
@@ -450,9 +446,6 @@ func (r *Runner[P, R]) releaseAfterStoreError(parent context.Context, pending []
 	return true
 }
 
-// Cancellation gets one bounded cleanup budget for the batch. If storage is
-// unavailable, remaining claims are recovered by lease expiry rather than
-// delaying process shutdown by one timeout per job.
 func (r *Runner[P, R]) releaseBatch(parent context.Context, jobs []Job[P]) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), r.opts.StoreTimeout)
 	defer cancel()
