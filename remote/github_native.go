@@ -89,8 +89,6 @@ func ValidateGitHubNativeRange(from, through GitHubNativeAnchor) error {
 		through.Sequence < from.Sequence || through.PrunedThrough < from.PrunedThrough || from.Sequence < through.PrunedThrough {
 		return ErrGitHubNativeRange
 	}
-	// A first v1->v2 transition can keep H while changing digest algorithms.
-	// Once both are v2, equal H cannot describe different inventory contents.
 	if from.Version == GitHubNativeV2 && from.Sequence == through.Sequence && from.InventorySHA256 != through.InventorySHA256 {
 		return ErrGitHubNativeRange
 	}
