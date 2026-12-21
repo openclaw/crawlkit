@@ -381,7 +381,7 @@ func selectImportFiles(plan TableImportPlan) (TableManifest, error) {
 	modern := len(table.FileManifests) > 0
 	byPath := make(map[string]FileManifest, len(files))
 	for _, file := range files {
-		key, _ := confinedSnapshotFile(".", file.Path) // Validated above.
+		key, _ := confinedSnapshotFile(".", file.Path)
 		byPath[key] = file
 	}
 	for _, file := range plan.Files {
@@ -399,7 +399,6 @@ func selectImportFiles(plan TableImportPlan) (TableManifest, error) {
 	if modern {
 		table.FileManifests = plan.Files
 	}
-	// Legacy plans synthesize zero-valued metadata; those rows are unknown.
 	table.File = ""
 	table.Files = fileManifestPaths(plan.Files)
 	table.Rows = fileManifestRows(plan.Files)

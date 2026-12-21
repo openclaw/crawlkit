@@ -102,7 +102,6 @@ func WriteManifest(rootDir string, manifest Manifest) error {
 
 func confinedSnapshotFile(rootDir, rel string) (string, error) {
 	local := filepath.FromSlash(rel)
-	// Keep literal filesystem names; this checks traversal, not symlink targets.
 	if !filepath.IsLocal(local) || filepath.Clean(local) == "." || strings.ContainsRune(local, 0) {
 		return "", fmt.Errorf("snapshot file path %q is not under the snapshot root", rel)
 	}
@@ -154,7 +153,6 @@ func importFileManifests(table TableManifest) ([]FileManifest, error) {
 		return nil, err
 	}
 	if len(table.FileManifests) > 0 {
-		// Read using the paths explicitly listed in the manifest, including aliases.
 		switch {
 		case len(table.Files) > 0:
 			for i, path := range table.Files {
@@ -167,7 +165,6 @@ func importFileManifests(table TableManifest) ([]FileManifest, error) {
 	return files, nil
 }
 
-// Return fingerprint entries in import order, retaining their original names.
 func orderedFileManifests(table TableManifest) ([]FileManifest, error) {
 	if table.Rows < 0 {
 		return nil, fmt.Errorf("table %s: negative row count", table.Name)
@@ -177,7 +174,6 @@ func orderedFileManifests(table TableManifest) ([]FileManifest, error) {
 	remainingRows := table.Rows
 	byPath := make(map[string]FileManifest, len(entries))
 	for _, file := range entries {
-		// Use the same lexical path identity as opening the shard.
 		key, err := confinedSnapshotFile(".", file.Path)
 		if err != nil {
 			return nil, fmt.Errorf("table %s: %w", table.Name, err)
@@ -190,7 +186,6 @@ func orderedFileManifests(table TableManifest) ([]FileManifest, error) {
 			if file.Rows < 0 {
 				return nil, fmt.Errorf("table %s: negative row count for %q", table.Name, file.Path)
 			}
-			// Subtract from the declared total to avoid overflowing a sum of rows.
 			if file.Rows > remainingRows {
 				return nil, fmt.Errorf("table %s: row count does not match file manifests", table.Name)
 			}
@@ -198,7 +193,6 @@ func orderedFileManifests(table TableManifest) ([]FileManifest, error) {
 		}
 	}
 	if !modern {
-		// Legacy table totals remain advisory, including positive values.
 		return entries, nil
 	}
 	if remainingRows != 0 {

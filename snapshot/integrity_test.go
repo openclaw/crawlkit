@@ -59,7 +59,7 @@ func TestImportIntegrityValidMetadata(t *testing.T) {
 					table.File = table.Files[1]
 					table.Files = nil
 					table.FileManifests = nil
-					table.Rows = 1
+					table.Rows = 2
 					wantRows = 1
 					want = "two:second"
 				}
@@ -88,6 +88,14 @@ func TestIncrementalImportUsesDeclaredShardOrder(t *testing.T) {
 	previous := Manifest{Version: current.Version, Tables: slices.Clone(current.Tables)}
 	current.Tables[0].Files = slices.Clone(previous.Tables[0].Files)
 	slices.Reverse(current.Tables[0].Files)
+	current.Tables[0].Files[0] = "./" + current.Tables[0].Files[0]
+
+	plan := PlanMergeImport(Manifest{Version: current.Version}, current)
+	metadata := current.Tables[0].FileManifests
+	wantFiles := []FileManifest{metadata[1], metadata[0]}
+	if len(plan.Tables) != 1 || !slices.Equal(plan.Tables[0].Files, wantFiles) {
+		t.Fatalf("planned shards = %+v, want %+v", plan.Tables, wantFiles)
+	}
 
 	for _, mode := range []string{"full", "merge new", "incremental existing"} {
 		t.Run(mode, func(t *testing.T) {
@@ -95,8 +103,17 @@ func TestIncrementalImportUsesDeclaredShardOrder(t *testing.T) {
 			opts := ImportOptions{RootDir: root, DB: db}
 			switch mode {
 			case "full":
+				var files []string
+				opts.Progress = func(event ImportProgress) {
+					if event.Phase == "file_done" {
+						files = append(files, event.File)
+					}
+				}
 				if err := runIntegrityImport(t, "full", current, opts); err != nil {
 					t.Fatal(err)
+				}
+				if !slices.Equal(files, current.Tables[0].Files) {
+					t.Fatalf("imported paths = %q, want %q", files, current.Tables[0].Files)
 				}
 			case "merge new":
 				if err := runIntegrityImport(t, "merge", current, opts); err != nil {
@@ -302,6 +319,10 @@ func TestImportIntegrityRejectsInconsistentPaths(t *testing.T) {
 					table.FileManifests[1].Path = ""
 				case "wrong path":
 					table.FileManifests[1].Path = "other.jsonl.gz"
+					plan := PlanMergeImport(Manifest{Version: manifest.Version}, manifest)
+					if len(plan.Tables) != 1 || !slices.Equal(plan.Tables[0].Files, table.FileManifests) {
+						t.Fatalf("partial plan lost the supplied file metadata: %+v", plan.Tables)
+					}
 				case "duplicate metadata":
 					table.FileManifests[1] = table.FileManifests[0]
 				case "duplicate file":
@@ -418,7 +439,6 @@ func TestImportIntegrityBindsSuppliedPlanToCurrentManifest(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// Changing the gzip mtime preserves rows and size but changes its hash.
 				data[4] ^= 1
 				if err := os.WriteFile(path, data, 0o600); err != nil {
 					t.Fatal(err)
