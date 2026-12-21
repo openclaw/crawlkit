@@ -441,6 +441,12 @@ func TestOptionsAndBackoff(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		r.Notify()
 	}
+	for attempt, base := range []time.Duration{time.Second, 2 * time.Second} {
+		maximum := base + base/5
+		if delay := r.backoff(attempt); delay < base || delay > maximum {
+			t.Fatalf("attempt %d: backoff %s outside [%s, %s]", attempt, delay, base, maximum)
+		}
+	}
 	if r.backoff(100) != time.Minute {
 		t.Fatal("uncapped backoff")
 	}
