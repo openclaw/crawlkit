@@ -53,15 +53,12 @@ func TestSnapshotFileThroughShortAliasOfDeepDirectory(t *testing.T) {
 		t.Run(shape, func(t *testing.T) {
 			dir := short + "/child/../dest"
 			if shape == "long-clean-lookup" {
-				// The short and clean directories are identical, but appending the
-				// filename to the absolute link target exceeds the kernel limit.
 				if err := os.Symlink(filepath.Join(deep, "dest"), filepath.Join(base, "cache")); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Symlink("dest", filepath.Join(deep, "cache")); err != nil {
 					t.Fatal(err)
 				}
-				// Clean "hop/../cache" to the cache link under base.
 				if err := os.Symlink(filepath.Join("short", "child"), filepath.Join(base, "hop")); err != nil {
 					t.Fatal(err)
 				}
