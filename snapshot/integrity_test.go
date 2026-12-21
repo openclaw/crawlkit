@@ -90,9 +90,10 @@ func TestIncrementalImportUsesDeclaredShardOrder(t *testing.T) {
 	slices.Reverse(current.Tables[0].Files)
 	current.Tables[0].Files[0] = "./" + current.Tables[0].Files[0]
 
-	plan := PlanMergeImport(Manifest{Version: current.Version}, current)
+	wantPaths := slices.Clone(current.Tables[0].Files)
 	metadata := current.Tables[0].FileManifests
 	wantFiles := []FileManifest{metadata[1], metadata[0]}
+	plan := PlanMergeImport(Manifest{Version: current.Version}, current)
 	if len(plan.Tables) != 1 || !slices.Equal(plan.Tables[0].Files, wantFiles) {
 		t.Fatalf("planned shards = %+v, want %+v", plan.Tables, wantFiles)
 	}
@@ -112,8 +113,8 @@ func TestIncrementalImportUsesDeclaredShardOrder(t *testing.T) {
 				if err := runIntegrityImport(t, "full", current, opts); err != nil {
 					t.Fatal(err)
 				}
-				if !slices.Equal(files, current.Tables[0].Files) {
-					t.Fatalf("imported paths = %q, want %q", files, current.Tables[0].Files)
+				if !slices.Equal(files, wantPaths) {
+					t.Fatalf("imported paths = %q, want %q", files, wantPaths)
 				}
 			case "merge new":
 				if err := runIntegrityImport(t, "merge", current, opts); err != nil {
@@ -319,8 +320,9 @@ func TestImportIntegrityRejectsInconsistentPaths(t *testing.T) {
 					table.FileManifests[1].Path = ""
 				case "wrong path":
 					table.FileManifests[1].Path = "other.jsonl.gz"
+					wantFiles := slices.Clone(table.FileManifests)
 					plan := PlanMergeImport(Manifest{Version: manifest.Version}, manifest)
-					if len(plan.Tables) != 1 || !slices.Equal(plan.Tables[0].Files, table.FileManifests) {
+					if len(plan.Tables) != 1 || !slices.Equal(plan.Tables[0].Files, wantFiles) {
 						t.Fatalf("partial plan lost the supplied file metadata: %+v", plan.Tables)
 					}
 				case "duplicate metadata":
