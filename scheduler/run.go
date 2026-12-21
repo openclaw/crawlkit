@@ -8,10 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,29 +128,20 @@ type expandedJob struct {
 
 func selectedNames(cfg Config, requested []string) []string {
 	if len(requested) > 0 {
-		return append([]string(nil), requested...)
+		return slices.Clone(requested)
 	}
-	names := make([]string, 0, len(cfg.Jobs))
-	for name := range cfg.Jobs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(cfg.Jobs))
 }
 
 func expandJob(name string, job Job) ([]expandedJob, error) {
 	if len(job.Command) == 0 {
 		return nil, fmt.Errorf("%s has no command", name)
 	}
-	hasRepo := false
-	for _, arg := range job.Command {
-		if strings.Contains(arg, "{repo}") {
-			hasRepo = true
-			break
-		}
-	}
+	hasRepo := slices.ContainsFunc(job.Command, func(arg string) bool {
+		return strings.Contains(arg, "{repo}")
+	})
 	if !hasRepo {
-		return []expandedJob{{command: append([]string(nil), job.Command...)}}, nil
+		return []expandedJob{{command: slices.Clone(job.Command)}}, nil
 	}
 	out := make([]expandedJob, 0, len(job.Repos))
 	seen := make(map[string]bool, len(job.Repos))
@@ -176,7 +168,7 @@ func runCommand(ctx context.Context, now func() time.Time, logDir, jobName, repo
 	record := RunRecord{
 		ID:        randomID(),
 		Job:       jobName,
-		Command:   append([]string(nil), command...),
+		Command:   slices.Clone(command),
 		Repo:      repo,
 		StartedAt: start.UTC().Format(time.RFC3339Nano),
 		Status:    "failed",

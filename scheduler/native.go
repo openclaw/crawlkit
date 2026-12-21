@@ -55,7 +55,7 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 	}
 	every := opts.Every
 	if strings.TrimSpace(every) == "" {
-		every = "10m"
+		every = defaultRunnerEvery
 	}
 	duration, err := ParseEvery(every)
 	if err != nil {

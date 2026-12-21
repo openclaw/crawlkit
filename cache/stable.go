@@ -366,7 +366,7 @@ func copyStableOnce(ctx context.Context, srcs []string, dir string, attempt int,
 		switch {
 		case !os.SameFile(f.before, after):
 			return nil, busy(f.path, name+" was replaced")
-		case f.before.Size() != after.Size() || f.opened.Size() != f.before.Size():
+		case f.before.Size() != after.Size():
 			return nil, busy(f.path, fmt.Sprintf("%s size %d before, %d at open, %d after", name, f.before.Size(), f.opened.Size(), after.Size()))
 		case !f.before.ModTime().Equal(after.ModTime()) || !f.opened.ModTime().Equal(f.before.ModTime()):
 			return nil, busy(f.path, fmt.Sprintf("%s modification time moved %s during the copy", name, after.ModTime().Sub(f.before.ModTime())))

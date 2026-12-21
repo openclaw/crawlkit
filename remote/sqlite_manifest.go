@@ -240,11 +240,8 @@ func validateSQLiteBundleManifestLimits(manifest SQLiteBundleManifest) error {
 	if snapshotScoped && len(manifest.Parts) > maxSQLiteBundleParts {
 		return fmt.Errorf("sqlite bundle manifest must contain between 1 and %d parts", maxSQLiteBundleParts)
 	}
-	if manifest.Object.Size <= 0 {
-		return fmt.Errorf("sqlite bundle object size must be positive")
-	}
-	if snapshotScoped && manifest.Object.Size > maxSQLiteBundleObjectSize {
-		return fmt.Errorf("sqlite bundle object size must be between 1 and %d bytes", maxSQLiteBundleObjectSize)
+	if err := validateSQLiteBundleSourceSize(manifest.Object.Size, snapshotScoped); err != nil {
+		return err
 	}
 	if manifest.CompressedObject.Size <= 0 {
 		return fmt.Errorf("sqlite bundle compressed size must be positive")

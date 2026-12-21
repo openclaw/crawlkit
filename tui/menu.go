@@ -206,14 +206,15 @@ func (m *model) openActionMenuFor(context paneFocus) {
 		menuSection("Selected"),
 	}
 	items = append(items, selectedItems...)
-	if links := m.selectedReferenceLinks(); len(links) > 0 {
+	links := m.selectedReferenceLinks()
+	if len(links) > 0 {
 		items = append(items,
 			menuSection("Links"),
 			menuItem{label: "Open first body link", action: actionOpenFirstLink},
 			menuItem{label: "Copy first body link", action: actionCopyFirstLink},
 		)
 	}
-	if links := m.selectedReferenceLinks(); len(links) > 1 {
+	if len(links) > 1 {
 		items = append(items,
 			menuItem{label: "Open body link...", action: actionOpenLinkMenu},
 			menuItem{label: "Copy body link...", action: actionCopyLinkMenu},

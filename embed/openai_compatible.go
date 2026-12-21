@@ -1,6 +1,7 @@
 package embed
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -85,9 +86,6 @@ func (p *openAICompatibleProvider) Embed(ctx context.Context, inputs []string) (
 	if err != nil {
 		return EmbeddingBatch{}, err
 	}
-	model := response.Model.value
-	if model == "" {
-		model = p.model
-	}
+	model := cmp.Or(response.Model.value, p.model)
 	return EmbeddingBatch{Model: model, Dimensions: dimensions, Vectors: vectors32, Vectors64: vectors}, nil
 }

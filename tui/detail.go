@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,7 +24,7 @@ func (m model) detailLinesForWidth(item Item, width int) []string {
 func genericDetailLinesForWidth(item Item, width int) []string {
 	detail := strings.TrimSpace(item.Detail)
 	var lines []string
-	context := detailContextLines(item, true)
+	context := detailContextLines(item)
 	if len(context) > 0 {
 		lines = append(lines, bold("Context"))
 		lines = append(lines, context...)
@@ -191,10 +193,10 @@ func documentPreview(item Item) string {
 
 func documentLocationLines(item Item) []string {
 	return compactNonEmpty([]string{
-		labelLine("Parent", item.ParentID),
-		labelLine("Database", item.Container),
-		labelLine("Workspace", item.Scope),
-		labelLine("URL", item.URL),
+		fieldLine("Parent", item.ParentID),
+		fieldLine("Database", item.Container),
+		fieldLine("Workspace", item.Scope),
+		fieldLine("URL", item.URL),
 	})
 }
 
@@ -222,15 +224,6 @@ func looksLikeFieldDump(value string) bool {
 		}
 	}
 	return fieldLines == len(lines)
-}
-
-func labelLine(label, value string) string {
-	label = cleanText(label)
-	value = cleanText(value)
-	if label == "" || value == "" {
-		return ""
-	}
-	return label + ": " + value
 }
 
 func detailBodyLimit(compact bool) int {
@@ -263,7 +256,7 @@ func prefixedMarkdownLines(value, prefix string, width int) []string {
 	return out
 }
 
-func detailContextLines(item Item, includeTitle bool) []string {
+func detailContextLines(item Item) []string {
 	var lines []string
 	fields := []string{
 		fieldLine("container", item.Container),
@@ -276,9 +269,7 @@ func detailContextLines(item Item, includeTitle bool) []string {
 		fieldLine("id", item.ID),
 		fieldLine("parent", item.ParentID),
 		fieldLine("url", item.URL),
-	}
-	if includeTitle {
-		fields = append(fields, fieldLine("title", item.Title))
+		fieldLine("title", item.Title),
 	}
 	for _, line := range fields {
 		if line != "" {
@@ -288,16 +279,9 @@ func detailContextLines(item Item, includeTitle bool) []string {
 	if len(item.Tags) > 0 {
 		lines = append(lines, "tags="+strings.Join(item.Tags, " "))
 	}
-	if len(item.Fields) > 0 {
-		keys := make([]string, 0, len(item.Fields))
-		for key := range item.Fields {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			if line := fieldLine(key, item.Fields[key]); line != "" {
-				lines = append(lines, line)
-			}
+	for _, key := range slices.Sorted(maps.Keys(item.Fields)) {
+		if line := fieldLine(key, item.Fields[key]); line != "" {
+			lines = append(lines, line)
 		}
 	}
 	return lines
@@ -374,7 +358,7 @@ func (m model) chatThreadIndexes(selected Item) []int {
 			indexes = append(indexes, itemIndex)
 		}
 	}
-	sortChatIndexesByTime(m.items, indexes)
+	m.sortItemIndexes(indexes, sortOldest)
 	return indexes
 }
 
@@ -392,19 +376,8 @@ func (m model) chatConversationIndexes(selected Item) []int {
 		}
 		indexes = append(indexes, itemIndex)
 	}
-	sortChatIndexesByTime(m.items, indexes)
+	m.sortItemIndexes(indexes, sortOldest)
 	return indexes
-}
-
-func sortChatIndexesByTime(items []Item, indexes []int) {
-	sort.SliceStable(indexes, func(i, j int) bool {
-		left := items[indexes[i]]
-		right := items[indexes[j]]
-		if less, ok := compareItemTime(left, right, false); ok {
-			return less
-		}
-		return indexes[i] < indexes[j]
-	})
 }
 
 func chatBubbleLines(item Item, text string, selected bool, width int) []string {

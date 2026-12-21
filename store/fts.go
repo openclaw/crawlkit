@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/openclaw/crawlkit/internal/sqlident"
 )
 
 func FTS5Phrase(value string) string {
@@ -69,10 +71,10 @@ type contextExecer interface {
 }
 
 func OptimizeFTS5(ctx context.Context, db contextExecer, table string) error {
-	if strings.TrimSpace(table) == "" || strings.ContainsAny(table, "\"\x00") {
+	quoted, err := sqlident.Quote(table)
+	if err != nil {
 		return fmt.Errorf("invalid FTS5 table %q", table)
 	}
-	quoted := QuoteIdent(table)
 	if _, err := db.ExecContext(ctx, "insert into "+quoted+"("+quoted+") values('optimize')"); err != nil {
 		return fmt.Errorf("optimize FTS5 table %s: %w", table, err)
 	}

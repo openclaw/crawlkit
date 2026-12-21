@@ -329,7 +329,7 @@ func groupModeLabel(layout LayoutPreset, mode groupMode) string {
 	}
 }
 
-func groupModeToggleLabel(layout LayoutPreset, mode groupMode) string {
+func nextGroupMode(layout LayoutPreset, mode groupMode) groupMode {
 	order := groupModeCycle(layout)
 	next := order[0]
 	for index, item := range order {
@@ -338,40 +338,41 @@ func groupModeToggleLabel(layout LayoutPreset, mode groupMode) string {
 			break
 		}
 	}
-	return "Group by " + groupModeLabel(layout, next)
+	return next
 }
 
-func paneTitleForWidth(pane, focus paneFocus, suffix string, width int) string {
-	label := map[paneFocus]string{
+func groupModeToggleLabel(layout LayoutPreset, mode groupMode) string {
+	return "Group by " + groupModeLabel(layout, nextGroupMode(layout, mode))
+}
+
+func paneLabel(pane paneFocus) string {
+	return map[paneFocus]string{
 		focusRows:    "Rows",
 		focusContext: "Context",
 		focusDetail:  "Detail",
 	}[pane]
-	if strings.TrimSpace(suffix) != "" && strings.TrimSpace(suffix) != label {
+}
+
+func paneTitleForWidth(pane, focus paneFocus, suffix string, width int) string {
+	label := paneLabel(pane)
+	if trimmed := strings.TrimSpace(suffix); trimmed != "" && trimmed != label {
 		label += " " + suffix
 	}
-	prefix := "[ ] "
-	if pane == focus {
-		prefix = "[*] "
-	}
-	if width > 0 {
-		label = truncateCells(label, max(1, width-lipgloss.Width(prefix)))
-	}
-	return bold(prefix + label)
+	return formatPaneTitle(label, pane, focus, width)
 }
 
 func paneTitleWithLabelForWidth(label string, pane, focus paneFocus, suffix string, width int) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
-		label = map[paneFocus]string{
-			focusRows:    "Rows",
-			focusContext: "Context",
-			focusDetail:  "Detail",
-		}[pane]
+		label = paneLabel(pane)
 	}
-	if strings.TrimSpace(suffix) != "" {
-		label += " " + strings.TrimSpace(suffix)
+	if suffix = strings.TrimSpace(suffix); suffix != "" {
+		label += " " + suffix
 	}
+	return formatPaneTitle(label, pane, focus, width)
+}
+
+func formatPaneTitle(label string, pane, focus paneFocus, width int) string {
 	prefix := "[ ] "
 	if pane == focus {
 		prefix = "[*] "

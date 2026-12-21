@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 func (m *model) setSortMode(mode sortMode) {
@@ -69,13 +70,16 @@ func (m *model) sortFiltered() {
 	if m.sortMode == sortDefault {
 		return
 	}
-	sort.SliceStable(m.filtered, func(i, j int) bool {
-		left := m.items[m.filtered[i]]
-		right := m.items[m.filtered[j]]
-		if less, ok := compareItems(left, right, m.sortMode); ok {
+	m.sortItemIndexes(m.filtered, m.sortMode)
+}
+
+func (m model) sortItemIndexes(indexes []int, mode sortMode) {
+	sort.SliceStable(indexes, func(i, j int) bool {
+		left, right := indexes[i], indexes[j]
+		if less, ok := compareItems(m.items[left], m.items[right], mode); ok {
 			return less
 		}
-		return m.filtered[i] < m.filtered[j]
+		return left < right
 	})
 }
 
@@ -125,52 +129,16 @@ func (m model) sortGroupMembers(members []int) {
 	if len(members) < 2 {
 		return
 	}
-	sort.SliceStable(members, func(i, j int) bool {
-		left := m.items[members[i]]
-		right := m.items[members[j]]
-		switch m.memberSortMode {
-		case sortNewest:
-			if less, ok := compareItemTime(left, right, true); ok {
-				return less
-			}
-		case sortOldest:
-			if less, ok := compareItemTime(left, right, false); ok {
-				return less
-			}
-		case sortTitle:
-			if less, ok := compareStrings(left.Title, right.Title); ok {
-				return less
-			}
-		case sortKind:
-			if less, ok := compareStrings(itemKind(left), itemKind(right)); ok {
-				return less
-			}
-		case sortScope:
-			if less, ok := compareStrings(itemScope(left), itemScope(right)); ok {
-				return less
-			}
-		case sortContainer:
-			if less, ok := compareStrings(itemContainer(left), itemContainer(right)); ok {
-				return less
-			}
-		case sortAuthor:
-			if less, ok := compareStrings(itemAuthor(left), itemAuthor(right)); ok {
-				return less
-			}
-		default:
-			if m.layoutPreset == LayoutChat {
-				if less, ok := compareItemTime(left, right, false); ok {
-					return less
-				}
-			}
-			if m.layoutPreset == LayoutDocument {
-				if less, ok := compareItemTime(left, right, true); ok {
-					return less
-				}
-			}
+	mode := m.memberSortMode
+	if mode == sortDefault || mode == sortCount {
+		switch m.layoutPreset {
+		case LayoutChat:
+			mode = sortOldest
+		case LayoutDocument:
+			mode = sortNewest
 		}
-		return members[i] < members[j]
-	})
+	}
+	m.sortItemIndexes(members, mode)
 }
 
 func (m model) groupFields(item Item) (key, title, kind, scope string) {
@@ -255,38 +223,21 @@ func compareGroups(left, right itemGroup, mode sortMode) (bool, bool) {
 		return compareGroupTime(left, right, true)
 	case sortOldest:
 		return compareGroupTime(left, right, false)
-	case sortTitle, sortContainer:
+	case sortTitle, sortContainer, sortAuthor:
 		return compareStrings(left.Title, right.Title)
 	case sortKind:
 		return compareStrings(left.Kind, right.Kind)
 	case sortScope:
 		return compareStrings(left.Scope, right.Scope)
-	case sortAuthor:
-		return compareStrings(left.Title, right.Title)
 	default:
-		if less, ok := compareGroupTime(left, right, true); ok {
-			return less, true
-		}
-		return false, false
+		return compareGroupTime(left, right, true)
 	}
 }
 
 func compareGroupTime(left, right itemGroup, newest bool) (bool, bool) {
 	leftTime, leftOK := parseTimestamp(left.Latest)
 	rightTime, rightOK := parseTimestamp(right.Latest)
-	if leftOK != rightOK {
-		return leftOK, true
-	}
-	if !leftOK {
-		return false, false
-	}
-	if leftTime.Equal(rightTime) {
-		return false, false
-	}
-	if newest {
-		return leftTime.After(rightTime), true
-	}
-	return leftTime.Before(rightTime), true
+	return compareTimes(leftTime, leftOK, rightTime, rightOK, newest)
 }
 
 func newerTimestamp(candidate, current string) bool {
@@ -522,13 +473,14 @@ func compareItems(left, right Item, mode sortMode) (bool, bool) {
 func compareItemTime(left, right Item, newest bool) (bool, bool) {
 	leftTime, leftOK := itemSortTime(left)
 	rightTime, rightOK := itemSortTime(right)
+	return compareTimes(leftTime, leftOK, rightTime, rightOK, newest)
+}
+
+func compareTimes(leftTime time.Time, leftOK bool, rightTime time.Time, rightOK, newest bool) (bool, bool) {
 	if leftOK != rightOK {
 		return leftOK, true
 	}
-	if !leftOK {
-		return false, false
-	}
-	if leftTime.Equal(rightTime) {
+	if !leftOK || leftTime.Equal(rightTime) {
 		return false, false
 	}
 	if newest {
@@ -558,7 +510,7 @@ func itemStableKey(item Item) string {
 		strings.TrimSpace(item.Kind),
 		strings.TrimSpace(item.ID),
 	}
-	if strings.Join(parts, "") != "" && strings.TrimSpace(item.ID) != "" {
+	if parts[2] != "" {
 		return strings.Join(parts, "\x00")
 	}
 	return strings.Join([]string{

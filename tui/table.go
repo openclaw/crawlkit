@@ -124,59 +124,41 @@ func (m model) memberTableRows(columns []tableColumn, contextRows []contextRow) 
 	return rows
 }
 
+func withTitleColumn(columns []tableColumn, width int, label string, active bool) []tableColumn {
+	for _, column := range columns {
+		width -= column.Width + 1
+	}
+	return append(columns, tableColumn{Key: "title", Title: activeLabel(label, active), Width: max(1, width)})
+}
+
 func (m model) groupColumns(width int) []tableColumn {
 	width = max(24, width)
 	active := m.sortMode
-	countLabel := activeLabel(m.groupCountLabel(width), active == sortCount)
-	titleLabel := m.groupTitleLabel()
-	if width < 36 {
-		countW := 3
-		if active == sortCount {
-			countW = 4
-		}
-		ageW := 4
-		titleW := max(1, width-countW-ageW-2)
-		return []tableColumn{
-			{Key: "count", Title: countLabel, Width: countW},
-			{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-			{Key: "title", Title: activeLabel(titleLabel, active == sortTitle || active == sortContainer || active == sortAuthor), Width: titleW},
-		}
-	}
+	count := activeLabel(m.groupCountLabel(width), active == sortCount)
+	columns := make([]tableColumn, 0, 6)
 	if width < 68 {
-		countW := 3
+		countWidth := 3
 		if active == sortCount {
-			countW = 4
+			countWidth++
 		}
-		timeW := 5
-		ageW := 4
-		titleW := max(1, width-countW-timeW-ageW-3)
-		return []tableColumn{
-			{Key: "count", Title: countLabel, Width: countW},
-			{Key: "time", Title: activeTimeLabel("date", active), Width: timeW},
-			{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-			{Key: "title", Title: activeLabel(titleLabel, active == sortTitle || active == sortContainer || active == sortAuthor), Width: titleW},
+		columns = append(columns, tableColumn{Key: "count", Title: count, Width: countWidth})
+		if width >= 36 {
+			columns = append(columns, tableColumn{Key: "time", Title: activeTimeLabel("date", active), Width: 5})
+		}
+		columns = append(columns, tableColumn{Key: "age", Title: activeTimeLabel("age", active), Width: 4})
+	} else {
+		columns = append(columns,
+			tableColumn{Key: "kind", Title: activeLabel("kind", active == sortKind), Width: clampInt(width/8, 6, 10)},
+			tableColumn{Key: "count", Title: count, Width: clampInt(width/12, 4, 7)},
+			tableColumn{Key: "time", Title: activeTimeLabel("latest", active), Width: clampInt(width/5, 12, 18)},
+			tableColumn{Key: "age", Title: activeTimeLabel("age", active), Width: clampInt(width/16, 4, 7)},
+		)
+		if m.shouldShowGroupScopeColumn() {
+			columns = append(columns, tableColumn{Key: "scope", Title: activeLabel("scope", active == sortScope), Width: clampInt(width/7, 8, 16)})
 		}
 	}
-	kindW := min(max(6, width/8), 10)
-	countW := min(max(4, width/12), 7)
-	timeW := min(max(12, width/5), 18)
-	ageW := min(max(4, width/16), 7)
-	columns := []tableColumn{
-		{Key: "kind", Title: activeLabel("kind", active == sortKind), Width: kindW},
-		{Key: "count", Title: countLabel, Width: countW},
-		{Key: "time", Title: activeTimeLabel("latest", active), Width: timeW},
-		{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-	}
-	if m.shouldShowGroupScopeColumn() {
-		scopeW := min(max(8, width/7), 16)
-		titleW := max(1, width-kindW-countW-timeW-ageW-scopeW-5)
-		columns = append(columns, tableColumn{Key: "scope", Title: activeLabel("scope", active == sortScope), Width: scopeW})
-		columns = append(columns, tableColumn{Key: "title", Title: activeLabel(titleLabel, active == sortTitle || active == sortContainer || active == sortAuthor), Width: titleW})
-		return columns
-	}
-	titleW := max(1, width-kindW-countW-timeW-ageW-4)
-	columns = append(columns, tableColumn{Key: "title", Title: activeLabel(titleLabel, active == sortTitle || active == sortContainer || active == sortAuthor), Width: titleW})
-	return columns
+	title := groupModeLabel(m.layoutPreset, m.groupMode)
+	return withTitleColumn(columns, width, title, active == sortTitle || active == sortContainer || active == sortAuthor)
 }
 
 func (m model) shouldShowGroupScopeColumn() bool {
@@ -195,88 +177,57 @@ func (m model) shouldShowGroupScopeColumn() bool {
 }
 
 func (m model) groupCountLabel(width int) string {
+	label := "row"
 	switch m.layoutPreset {
 	case LayoutChat:
-		if width < 68 {
-			return "msg"
-		}
-		return "msgs"
+		label = "msg"
 	case LayoutDocument:
-		if width < 68 {
-			return "doc"
-		}
-		return "docs"
-	default:
-		if width < 68 {
-			return "row"
-		}
-		return "rows"
+		label = "doc"
 	}
-}
-
-func (m model) groupTitleLabel() string {
-	return groupModeLabel(m.layoutPreset, m.groupMode)
+	if width >= 68 {
+		return label + "s"
+	}
+	return label
 }
 
 func (m model) memberColumns(width int) []tableColumn {
 	width = max(24, width)
 	active := m.memberSortMode
-	if width < 34 {
-		whenW := 5
-		titleW := max(1, width-whenW-1)
-		return []tableColumn{
-			{Key: "time", Title: activeTimeLabel(m.memberTimeLabel(), active), Width: whenW},
-			{Key: "title", Title: activeLabel("title", active == sortTitle), Width: titleW},
-		}
-	}
-	if width < 54 {
-		whenW := 5
-		ageW := 4
+	short := width < 54
+	timeWidth, ageWidth := 5, 4
+	timeLabel := m.memberTimeLabel()
+	if !short {
+		timeWidth, ageWidth = clampInt(width/6, 10, 16), clampInt(width/16, 4, 7)
 		if m.layoutPreset == LayoutDocument {
-			kindW := min(max(5, width/7), 9)
-			titleW := max(1, width-whenW-ageW-kindW-3)
-			return []tableColumn{
-				{Key: "time", Title: activeTimeLabel("date", active), Width: whenW},
-				{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-				{Key: "kind", Title: activeLabel("kind", active == sortKind), Width: kindW},
-				{Key: "title", Title: activeLabel("title", active == sortTitle), Width: titleW},
-			}
-		}
-		relationW := 3
-		authorW := min(max(5, width/7), 9)
-		titleW := max(1, width-whenW-ageW-relationW-authorW-4)
-		return []tableColumn{
-			{Key: "time", Title: activeTimeLabel(m.memberTimeLabel(), active), Width: whenW},
-			{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-			{Key: "relation", Title: "rel", Width: relationW},
-			{Key: "author", Title: activeLabel("who", active == sortAuthor), Width: authorW},
-			{Key: "title", Title: activeLabel("title", active == sortTitle), Width: titleW},
+			timeLabel = "updated"
 		}
 	}
-	kindW := min(max(5, width/10), 10)
-	whenW := min(max(10, width/6), 16)
-	ageW := min(max(4, width/16), 7)
-	whereW := min(max(10, width/5), 22)
-	if m.layoutPreset == LayoutDocument {
-		titleW := max(1, width-kindW-whenW-ageW-whereW-4)
-		return []tableColumn{
-			{Key: "kind", Title: activeLabel("kind", active == sortKind), Width: kindW},
-			{Key: "time", Title: activeTimeLabel("updated", active), Width: whenW},
-			{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-			{Key: "container", Title: activeLabel("where", active == sortContainer || active == sortScope), Width: whereW},
-			{Key: "title", Title: activeLabel("title", active == sortTitle), Width: titleW},
+	kind := tableColumn{Key: "kind", Title: activeLabel("kind", active == sortKind), Width: clampInt(width/10, 5, 10)}
+	columns := make([]tableColumn, 0, 5)
+	if !short && m.layoutPreset == LayoutDocument {
+		columns = append(columns, kind)
+	}
+	columns = append(columns, tableColumn{Key: "time", Title: activeTimeLabel(timeLabel, active), Width: timeWidth})
+	if width < 34 {
+		return withTitleColumn(columns, width, "title", active == sortTitle)
+	}
+	columns = append(columns, tableColumn{Key: "age", Title: activeTimeLabel("age", active), Width: ageWidth})
+	switch {
+	case m.layoutPreset == LayoutDocument && short:
+		kind.Width = clampInt(width/7, 5, 9)
+		columns = append(columns, kind)
+	case m.layoutPreset == LayoutDocument:
+		columns = append(columns, tableColumn{Key: "container", Title: activeLabel("where", active == sortContainer || active == sortScope), Width: clampInt(width/5, 10, 22)})
+	default:
+		relation := tableColumn{Key: "relation", Title: "type", Width: 5}
+		authorWidth := clampInt(width/7, 8, 18)
+		if short {
+			relation.Title, relation.Width = "rel", 3
+			authorWidth = clampInt(width/7, 5, 9)
 		}
+		columns = append(columns, relation, tableColumn{Key: "author", Title: activeLabel("who", active == sortAuthor), Width: authorWidth})
 	}
-	authorW := min(max(8, width/7), 18)
-	relationW := 5
-	titleW := max(1, width-whenW-ageW-relationW-authorW-4)
-	return []tableColumn{
-		{Key: "time", Title: activeTimeLabel("time", active), Width: whenW},
-		{Key: "age", Title: activeTimeLabel("age", active), Width: ageW},
-		{Key: "relation", Title: "type", Width: relationW},
-		{Key: "author", Title: activeLabel("who", active == sortAuthor), Width: authorW},
-		{Key: "title", Title: activeLabel("title", active == sortTitle), Width: titleW},
-	}
+	return withTitleColumn(columns, width, "title", active == sortTitle)
 }
 
 func (m model) memberTimeLabel() string {
@@ -338,50 +289,32 @@ func displayRowTitle(title string) string {
 	return compactTitle(title)
 }
 
-func (m *model) sortGroupsFromHeader(x, width int) {
-	column := columnAt(m.groupColumns(width), x)
+func headerSortMode(column tableColumn, active sortMode) sortMode {
 	switch column.Key {
 	case "kind":
-		m.setSortMode(sortKind)
+		return sortKind
 	case "count":
-		m.setSortMode(sortCount)
+		return sortCount
 	case "time", "age":
-		m.toggleTimeSort()
+		if active == sortNewest {
+			return sortOldest
+		}
+		return sortNewest
 	case "scope":
-		m.setSortMode(sortScope)
+		return sortScope
+	case "container":
+		return sortContainer
+	case "author":
+		return sortAuthor
 	default:
-		m.setSortMode(sortTitle)
+		return sortTitle
 	}
+}
+
+func (m *model) sortGroupsFromHeader(x, width int) {
+	m.setSortMode(headerSortMode(columnAt(m.groupColumns(width), x), m.sortMode))
 }
 
 func (m *model) sortMembersFromHeader(x, width int) {
-	column := columnAt(m.memberColumns(width), x)
-	switch column.Key {
-	case "kind":
-		m.setMemberSortMode(sortKind)
-	case "time", "age":
-		m.toggleMemberTimeSort()
-	case "container":
-		m.setMemberSortMode(sortContainer)
-	case "author":
-		m.setMemberSortMode(sortAuthor)
-	default:
-		m.setMemberSortMode(sortTitle)
-	}
-}
-
-func (m *model) toggleTimeSort() {
-	if m.sortMode == sortNewest {
-		m.setSortMode(sortOldest)
-		return
-	}
-	m.setSortMode(sortNewest)
-}
-
-func (m *model) toggleMemberTimeSort() {
-	if m.memberSortMode == sortNewest {
-		m.setMemberSortMode(sortOldest)
-		return
-	}
-	m.setMemberSortMode(sortNewest)
+	m.setMemberSortMode(headerSortMode(columnAt(m.memberColumns(width), x), m.memberSortMode))
 }

@@ -58,35 +58,26 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 		if err := run(ctx, ".", opts.Git, "clone", "--", opts.Remote, opts.RepoPath); err != nil {
 			return err
 		}
-		if opts.DirMode != 0 {
-			if err := os.Chmod(opts.RepoPath, opts.DirMode); err != nil {
-				return fmt.Errorf("set repo permissions: %w", err)
-			}
+	} else {
+		if err := os.MkdirAll(opts.RepoPath, creationDirMode(opts)); err != nil {
+			return fmt.Errorf("create repo path: %w", err)
 		}
-		if opts.Branch != "" {
-			remoteRef := "refs/remotes/origin/" + opts.Branch
-			if _, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", remoteRef); err == nil {
-				return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
-			}
-			return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
+		if err := run(ctx, opts.RepoPath, opts.Git, "init"); err != nil {
+			return err
 		}
-		return nil
-	}
-	if err := os.MkdirAll(opts.RepoPath, creationDirMode(opts)); err != nil {
-		return fmt.Errorf("create repo path: %w", err)
-	}
-	if err := run(ctx, opts.RepoPath, opts.Git, "init"); err != nil {
-		return err
 	}
 	if opts.DirMode != 0 {
 		if err := os.Chmod(opts.RepoPath, opts.DirMode); err != nil {
 			return fmt.Errorf("set repo permissions: %w", err)
 		}
 	}
-	if opts.Branch != "" {
-		return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
+	if opts.Remote != "" {
+		remoteRef := "refs/remotes/origin/" + opts.Branch
+		if _, err := output(ctx, opts.RepoPath, opts.Git, "rev-parse", "--verify", remoteRef); err == nil {
+			return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch, "origin/"+opts.Branch)
+		}
 	}
-	return nil
+	return run(ctx, opts.RepoPath, opts.Git, "checkout", "-B", opts.Branch)
 }
 
 func EnsureRemote(ctx context.Context, opts Options) error {
@@ -287,14 +278,8 @@ func legacyRefExists(ctx context.Context, opts Options, ref string) (bool, error
 }
 
 func syncBranchForWrite(ctx context.Context, opts Options) error {
-	remotes, err := output(ctx, opts.RepoPath, opts.Git, "remote")
-	if err != nil {
-		return fmt.Errorf("list git remotes: %w", err)
-	}
-	if !slices.Contains(gitNames(remotes), "origin") {
-		return nil
-	}
-	if err := run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "--tags", "origin"); err != nil {
+	hasOrigin, err := fetchOrigin(ctx, opts)
+	if err != nil || !hasOrigin {
 		return err
 	}
 	remoteRef := "refs/remotes/origin/" + opts.Branch

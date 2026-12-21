@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -44,11 +43,11 @@ func (r Row) Item() Item {
 
 func (r Row) ItemForLayout(layout LayoutPreset) Item {
 	if layout == LayoutAuto {
-		layout = inferLayout([]Row{r})
+		layout = layoutForKind(r.Kind)
 	}
 	rawTitle := firstNonEmpty(cleanText(r.Title), cleanText(r.Text), cleanText(r.ID), "(untitled)")
 	title := compactTitle(rawTitle)
-	detail := r.detailForLayout(layout)
+	detail := r.detailText()
 	if strings.TrimSpace(detail) == "" && title != cleanText(rawTitle) {
 		detail = cleanText(rawTitle)
 	}
@@ -84,13 +83,21 @@ func (r Row) ItemForLayout(layout LayoutPreset) Item {
 	}
 }
 
+func layoutForKind(kind string) LayoutPreset {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "message", "thread", "reply":
+		return LayoutChat
+	case "page", "database", "block", "collection":
+		return LayoutDocument
+	default:
+		return LayoutList
+	}
+}
+
 func inferLayout(rows []Row) LayoutPreset {
 	for _, row := range rows {
-		switch strings.ToLower(strings.TrimSpace(row.Kind)) {
-		case "message", "thread", "reply":
-			return LayoutChat
-		case "page", "database", "block", "collection":
-			return LayoutDocument
+		if layout := layoutForKind(row.Kind); layout != LayoutList {
+			return layout
 		}
 	}
 	return LayoutList
@@ -98,11 +105,8 @@ func inferLayout(rows []Row) LayoutPreset {
 
 func inferLayoutFromItems(items []Item) LayoutPreset {
 	for _, item := range items {
-		switch strings.ToLower(strings.TrimSpace(itemKind(item))) {
-		case "message", "thread", "reply":
-			return LayoutChat
-		case "page", "database", "block", "collection":
-			return LayoutDocument
+		if layout := layoutForKind(itemKind(item)); layout != LayoutList {
+			return layout
 		}
 	}
 	return LayoutList
@@ -132,15 +136,14 @@ func joinNonEmpty(parts []string, sep string) string {
 	return strings.Join(out, sep)
 }
 
-func (r Row) detailForLayout(layout LayoutPreset) string {
+func (r Row) detailText() string {
 	if detail := cleanText(r.Detail); detail != "" {
 		return detail
 	}
-	var lines []string
-	if text := cleanText(r.Text); text != "" && text != cleanText(r.Title) {
-		lines = append(lines, text)
+	if text := cleanText(r.Text); text != cleanText(r.Title) {
+		return text
 	}
-	return strings.Join(lines, "\n")
+	return ""
 }
 
 func fieldLine(key, value string) string {
@@ -277,15 +280,8 @@ func (item Item) searchText() string {
 		item.UpdatedAt,
 		strings.Join(item.Tags, " "),
 	}
-	if len(item.Fields) > 0 {
-		keys := make([]string, 0, len(item.Fields))
-		for key := range item.Fields {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			parts = append(parts, key, item.Fields[key])
-		}
+	for _, key := range slices.Sorted(maps.Keys(item.Fields)) {
+		parts = append(parts, key, item.Fields[key])
 	}
 	return strings.Join(parts, " ")
 }

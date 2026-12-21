@@ -1,5 +1,7 @@
 package snapshot
 
+import "slices"
+
 type TableImportMode string
 
 const (
@@ -146,7 +148,6 @@ func planTableIncrement(previous, current TableManifest, merge bool) TableImport
 			return TableImportPlan{Table: current, Mode: TableImportReplace, Files: currentFiles, Reason: "non-tail file changed"}
 		}
 	}
-	changed := make([]FileManifest, 0, len(currentFiles)-len(previousFiles)+1)
 	if len(previousFiles) > 0 {
 		oldTail := previousFiles[len(previousFiles)-1]
 		newTail := currentFiles[len(previousFiles)-1]
@@ -157,12 +158,7 @@ func planTableIncrement(previous, current TableManifest, merge bool) TableImport
 			return TableImportPlan{Table: current, Mode: TableImportReplace, Files: currentFiles, Reason: "tail file changed"}
 		}
 	}
-	for i := len(previousFiles); i < len(currentFiles); i++ {
-		changed = append(changed, currentFiles[i])
-	}
-	if len(changed) == 0 {
-		return TableImportPlan{Table: current, Mode: TableImportSkip, Reason: "unchanged"}
-	}
+	changed := slices.Clone(currentFiles[len(previousFiles):])
 	return TableImportPlan{Table: current, Mode: TableImportFiles, Files: changed, Reason: "tail files changed"}
 }
 

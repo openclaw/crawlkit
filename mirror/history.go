@@ -23,14 +23,19 @@ func Fetch(ctx context.Context, opts Options) error {
 	if err := EnsureRepo(ctx, opts); err != nil {
 		return err
 	}
+	_, err := fetchOrigin(ctx, opts)
+	return err
+}
+
+func fetchOrigin(ctx context.Context, opts Options) (bool, error) {
 	remotes, err := output(ctx, opts.RepoPath, opts.Git, "remote")
 	if err != nil {
-		return fmt.Errorf("list git remotes: %w", err)
+		return false, fmt.Errorf("list git remotes: %w", err)
 	}
 	if !slices.Contains(gitNames(remotes), "origin") {
-		return nil
+		return false, nil
 	}
-	return run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "--tags", "origin")
+	return true, run(ctx, opts.RepoPath, opts.Git, "fetch", "--prune", "--tags", "origin")
 }
 
 func ResolveCommit(ctx context.Context, opts Options, ref string) (string, error) {

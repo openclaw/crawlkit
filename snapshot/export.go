@@ -34,7 +34,7 @@ func exportSnapshot(ctx context.Context, opts ExportOptions) (result Manifest, r
 		if err := seen.add(table); err != nil {
 			return Manifest{}, err
 		}
-		if _, err := tableShardDir(table); err != nil {
+		if err := validateShardTable(table); err != nil {
 			return Manifest{}, err
 		}
 	}
@@ -206,7 +206,7 @@ var snapshotOrdinal = regexp.MustCompile(`^[0-9]{6,}\.jsonl\.gz$`)
 var snapshotGeneration = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func logicalShardPath(table, physical string) (string, bool) {
-	if _, err := tableShardDir(table); err != nil {
+	if err := validateShardTable(table); err != nil {
 		return physical, false
 	}
 	parts := strings.Split(physical, "/")

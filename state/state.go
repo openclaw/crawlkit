@@ -38,12 +38,12 @@ type execQuerier interface {
 }
 
 func New(db execQuerier) *Store {
-	return &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
+	return NewWithClock(db, nil)
 }
 
 func NewWithClock(db execQuerier, now func() time.Time) *Store {
 	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
+		now = time.Now
 	}
 	return &Store{db: db, now: now}
 }

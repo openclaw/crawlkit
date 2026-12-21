@@ -86,7 +86,7 @@ func Check(ctx context.Context, opts Options) (Result, error) {
 		return result, ErrSkipped
 	}
 	lowerCurrent := strings.ToLower(current)
-	if current == "" || lowerCurrent == "dev" || lowerCurrent == "ci" || strings.Contains(lowerCurrent, "dev") || strings.Contains(lowerCurrent, "dirty") {
+	if current == "" || lowerCurrent == "ci" || strings.Contains(lowerCurrent, "dev") || strings.Contains(lowerCurrent, "dirty") {
 		result.Skipped = true
 		result.Reason = "development version"
 		return result, ErrSkipped
