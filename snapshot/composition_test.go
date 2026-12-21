@@ -221,7 +221,7 @@ func TestImportCompositionGeneratedShardIntegrity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data[4] ^= 1 // A valid gzip header change, preserving decoded rows.
+			data[4] ^= 1
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}

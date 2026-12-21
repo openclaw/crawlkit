@@ -294,7 +294,6 @@ func importJSONLGzip(ctx context.Context, tx *sql.Tx, reader io.Reader, table st
 	if err := ctx.Err(); err != nil {
 		return rows, err
 	}
-	// Scan through gzip EOF: Close alone does not verify the gzip checksum.
 	if err := scanner.Err(); err != nil {
 		return rows, fmt.Errorf("scan %s rows: %w", table, err)
 	}
