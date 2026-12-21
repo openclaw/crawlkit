@@ -38,7 +38,6 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 		return nil, errors.New("sidecar source and snapshot root are required")
 	}
 	if filepath.Separator == '\\' {
-		// Win32 can alias trailing spaces and dots to a different tree.
 		for _, path := range []string{opts.SourceDir, opts.RootDir, opts.TargetDir} {
 			for _, component := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
 				if component != "." && component != ".." && strings.TrimRight(component, " .") != component {
@@ -128,8 +127,6 @@ func SyncSidecarTree(ctx context.Context, opts SidecarTreeOptions) ([]Sidecar, e
 	return sidecars, nil
 }
 
-// Check the supplied spelling before binding the tree to its physical path.
-// On POSIX, filepath.Abs would clean parent components before following links.
 func physicalSidecarDir(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -162,7 +159,6 @@ func cleanRelativeDir(value string) (string, error) {
 }
 
 func copyFingerprintFile(ctx context.Context, source string, root *os.Root, target string) (int64, string, error) {
-	// Parent aliases disagree with the lexical paths retained during pruning.
 	parent := "."
 	for _, component := range strings.Split(filepath.Dir(target), string(filepath.Separator)) {
 		parent = filepath.Join(parent, component)
@@ -185,13 +181,7 @@ func copyFingerprintFile(ctx context.Context, source string, root *os.Root, targ
 		return 0, "", err
 	}
 	defer in.Close()
-	// Keep the staged name short and distinct from the destination, including
-	// when the two names are compared on a case-insensitive filesystem.
-	prefix := "..sidecar-"
-	if strings.HasPrefix(filepath.Base(target), "..") {
-		prefix = ".sidecar-"
-	}
-	tmpPath := filepath.Join(filepath.Dir(target), prefix+rand.Text())
+	tmpPath := filepath.Join(filepath.Dir(target), sidecarTempPrefix(target)+rand.Text())
 	tmp, err := createPrivateFile(root, tmpPath)
 	if err != nil {
 		return 0, "", err
@@ -223,6 +213,13 @@ func copyFingerprintFile(ctx context.Context, source string, root *os.Root, targ
 	}
 	committed = true
 	return size, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func sidecarTempPrefix(target string) string {
+	if strings.HasPrefix(filepath.Base(target), "..") {
+		return ".sidecar-"
+	}
+	return "..sidecar-"
 }
 
 func sidecarOnDiskRel(fsys fs.FS, rel string) (string, error) {
@@ -277,7 +274,6 @@ func sidecarListedComponent(fsys fs.FS, parent, requested string) (string, error
 	return requested, nil
 }
 
-// A caller can cancel while deciding whether to copy or remove an entry.
 func selectSidecar(ctx context.Context, predicate func(string) bool, path string) (bool, error) {
 	selected := predicate == nil || predicate(path)
 	return selected, ctx.Err()

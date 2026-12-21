@@ -246,6 +246,17 @@ func TestSyncSidecarTreeUsesSelectedDirectories(t *testing.T) {
 	}
 }
 
+func TestSidecarTempPrefixCannotAliasTarget(t *testing.T) {
+	const suffix = "ABC234"
+	for _, name := range []string{".SIDECAR-" + suffix, "..SIDECAR-" + suffix} {
+		target := filepath.Join("assets", name)
+		staged := sidecarTempPrefix(target) + suffix
+		if strings.EqualFold(staged, name) {
+			t.Errorf("temporary name %q aliases destination %q", staged, name)
+		}
+	}
+}
+
 func TestSyncSidecarTreeReplacesLongFileName(t *testing.T) {
 	source, root := t.TempDir(), t.TempDir()
 	dir := filepath.Join(root, "assets")
