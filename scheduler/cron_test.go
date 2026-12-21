@@ -47,7 +47,7 @@ func TestPlanInstallCronLiteralPaths(t *testing.T) {
 			}
 			command := cronShellCommand(t, strings.TrimSuffix(field, "\n"))
 			if runtime.GOOS == "windows" {
-				return // Cron preprocessing is portable; execution requires a POSIX shell.
+				return
 			}
 			if err := os.WriteFile(exe, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
 				t.Fatal(err)
@@ -63,7 +63,6 @@ func TestPlanInstallCronLiteralPaths(t *testing.T) {
 	}
 }
 
-// Cron processes percent separators before invoking the shell, ignoring its quotes.
 // See https://github.com/cronie-crond/cronie/blob/master/src/do_command.c.
 func cronShellCommand(t *testing.T, field string) string {
 	t.Helper()
