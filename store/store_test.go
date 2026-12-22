@@ -1174,7 +1174,6 @@ func TestPreparedDatabaseLeavesReusedStagingNameAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	var staging string
 	err := prepareDBFile(path, func(_ int, temp, dest string) (bool, error) {
-		// Simulate the atomic rename publisher, then reuse its vacated name.
 		if err := os.Rename(temp, dest); err != nil {
 			return false, err
 		}
