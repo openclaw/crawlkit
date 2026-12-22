@@ -93,7 +93,7 @@ See the [package guide](docs/packages.md) for the complete inventory and [Go pac
 
 ## crawlctl
 
-Use `crawlctl --help` for the command list. Run `crawlctl --config PATH --json status` to inspect a specific configuration and its latest job results. The `logs` command prints plain text.
+Use `crawlctl --help` for the command list, `crawlctl <command> --help` for command usage, and `crawlctl --version` for the installed version. Run `crawlctl --config PATH --json status` to inspect a specific configuration and its latest job results. The `logs` command prints plain text.
 
 `crawlctl` discovers installed crawl apps through their machine-readable metadata, runs configured refresh jobs under a held OS lock, and records JSONL run history.
 
@@ -114,6 +114,11 @@ Stop all old runners before upgrading from PID-file locking. Legacy or ambiguous
 lock contents require an explicit stopped-runner migration: verify all old
 runners are stopped, archive that legacy file once, then start the new runner.
 There is no mixed old/new runner safety or automatic stale-PID reclamation.
+
+With an explicit `--config`, `state/` and `logs/` sit beside the selected config.
+On POSIX, a path like `link/../config.toml` follows the symlink before resolving
+`..`. If you used such a path with an older controller, stop it before upgrading.
+It may have used a different lock and history directory. Old files stay in place.
 
 ### Discovery and run history
 
@@ -140,6 +145,10 @@ History reads accept the full records written by the runner, including long
 command arguments. Explicit configuration paths work without a home directory;
 default and `~/` paths still require one. Saving a controller configuration
 applies private file permissions before replacing existing content.
+
+New runs record absolute log paths. When reading an older relative
+`logs/<file>` entry, `crawlctl logs` looks in the configuration's log directory,
+so changing working directories does not hide the log.
 
 | Command | Purpose |
 | --- | --- |

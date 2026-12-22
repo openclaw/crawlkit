@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keep `crawlctl` logs readable across working directories, including earlier relative log entries. On POSIX, keep locks, history and logs beside the config when its path traverses a symlink followed by `..`. Stop old runners using these paths before upgrading.
+
+- Show command usage for `crawlctl <command> --help` and `-h`.
+
+- Reduce memory use when reading large backup shards by skipping unused row counts for classic backups and counting hybrid rows without allocating a line index.
+
+- Update the ANSI and Go cryptography dependencies while retaining the Go 1.27.0 minimum.
+
 - Use CodeQL Action 4.39.7 for the upstream fix to token redaction in debug artifacts.
 
 - Development: use the tiny AWS Crabbox class and automatic root disk sizing for routine checks.

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"github.com/openclaw/crawlkit/scheduler"
 )
 
@@ -146,6 +147,8 @@ func (a *app) printUsage() {
 
 Usage:
   crawlctl [--config PATH] [--json] <command> [args]
+  crawlctl <command> --help
+  crawlctl --version
 
 Commands:
   init       Discover crawl apps and write a config.
@@ -171,11 +174,17 @@ func commandFlags(name string) *flag.FlagSet {
 	return fs
 }
 
-func parseFlagsOnly(fs *flag.FlagSet, args []string) error {
+func (a *app) parseCommandFlags(fs *flag.FlagSet, args []string, operands string) error {
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(a.stdout, "Usage: crawlctl [--config PATH] [--json] %s%s\n", fs.Name(), operands)
+			fs.SetOutput(a.stdout)
+			fs.PrintDefaults()
+			return err
+		}
 		return usageError{err}
 	}
-	if fs.NArg() != 0 {
+	if operands == "" && fs.NArg() != 0 {
 		return usageError{fmt.Errorf("%s takes flags only", fs.Name())}
 	}
 	return nil
@@ -188,7 +197,7 @@ func (a *app) runInit(ctx context.Context, args []string) error {
 	binaries := multiFlag{}
 	fs.Var(&repos, "repo", "gitcrawl repository to refresh")
 	fs.Var(&binaries, "app", "app binary to include")
-	if err := parseFlagsOnly(fs, args); err != nil {
+	if err := a.parseCommandFlags(fs, args, ""); err != nil {
 		return err
 	}
 	apps := scheduler.Discover(ctx, binaries)
@@ -211,7 +220,7 @@ func (a *app) runDiscover(ctx context.Context, args []string) error {
 	fs := commandFlags("discover")
 	binaries := multiFlag{}
 	fs.Var(&binaries, "app", "app binary to include")
-	if err := parseFlagsOnly(fs, args); err != nil {
+	if err := a.parseCommandFlags(fs, args, ""); err != nil {
 		return err
 	}
 	return a.write("discover", scheduler.Discover(ctx, binaries))
@@ -219,8 +228,8 @@ func (a *app) runDiscover(ctx context.Context, args []string) error {
 
 func (a *app) runJobs(ctx context.Context, args []string) error {
 	fs := commandFlags("run")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+	if err := a.parseCommandFlags(fs, args, " [--] [JOB ...]"); err != nil {
+		return err
 	}
 	cfg, paths, err := scheduler.Load(a.config)
 	if err != nil {
@@ -276,7 +285,7 @@ func failedRecords(records []scheduler.RunRecord) int {
 
 func (a *app) runStatus(args []string) error {
 	fs := commandFlags("status")
-	if err := parseFlagsOnly(fs, args); err != nil {
+	if err := a.parseCommandFlags(fs, args, ""); err != nil {
 		return err
 	}
 	cfg, paths, err := scheduler.Load(a.config)
@@ -335,6 +344,10 @@ func (a *app) runLogs(args []string) error {
 	job := ""
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--help" || arg == "-h" {
+			fmt.Fprintln(a.stdout, "Usage: crawlctl [--config PATH] logs [--tail N] [--] [JOB]")
+			return nil
+		}
 		if arg == "--" {
 			remaining := args[i+1:]
 			if len(remaining) > 1 || (job != "" && len(remaining) > 0) {
@@ -376,13 +389,16 @@ func (a *app) runLogs(args []string) error {
 	if err != nil {
 		return err
 	}
-	for i := len(history) - 1; i >= 0; i-- {
-		record := history[i]
+	for _, record := range slices.Backward(history) {
 		if job != "" && record.Job != job {
 			continue
 		}
 		if record.LogPath != "" || record.Error == "" {
-			err := printTail(a.stdout, record.LogPath, tail)
+			path := record.LogPath
+			if !filepath.IsAbs(path) && filepath.Base(filepath.Dir(path)) == "logs" {
+				path = pathjoin.Under(paths.LogDir, filepath.Base(path))
+			}
+			err := printTail(a.stdout, path, tail)
 			if !errors.Is(err, os.ErrNotExist) || record.Error == "" {
 				return err
 			}
@@ -412,7 +428,7 @@ func (a *app) runInstall(args []string) error {
 	backend := fs.String("backend", "auto", "auto|launchd|systemd|windows|cron")
 	every := fs.String("every", "", "schedule interval")
 	dryRun := fs.Bool("dry-run", false, "print install plan only")
-	if err := parseFlagsOnly(fs, args); err != nil {
+	if err := a.parseCommandFlags(fs, args, ""); err != nil {
 		return err
 	}
 	configPath := a.config
@@ -459,7 +475,7 @@ func (a *app) runInstall(args []string) error {
 func (a *app) runUninstall(args []string) error {
 	fs := commandFlags("uninstall")
 	backend := fs.String("backend", "auto", "auto|launchd|systemd|windows")
-	if err := parseFlagsOnly(fs, args); err != nil {
+	if err := a.parseCommandFlags(fs, args, ""); err != nil {
 		return err
 	}
 	if err := scheduler.Uninstall(*backend); err != nil {
@@ -511,7 +527,7 @@ func printTail(w io.Writer, path string, limit int) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("missing log path")
 	}
-	file, err := os.Open(filepath.Clean(path))
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}

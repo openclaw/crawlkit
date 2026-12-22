@@ -13,6 +13,8 @@ import (
 	"text/template"
 	"time"
 	"unicode/utf8"
+
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 type InstallOptions struct {
@@ -121,7 +123,7 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 		if 60%minutes != 0 {
 			return InstallPlan{}, fmt.Errorf("cron interval must evenly divide one hour: %s", duration)
 		}
-		logPath := filepath.Join(paths.LogDir, "crawlctl-cron.log")
+		logPath := pathjoin.Under(paths.LogDir, "crawlctl-cron.log")
 		if strings.IndexByte(logPath, 0) >= 0 {
 			return InstallPlan{}, fmt.Errorf("cron log path contains NUL")
 		}
@@ -131,7 +133,7 @@ func planInstall(opts InstallOptions, installing bool) (InstallPlan, error) {
 			}
 		}
 		command := fmt.Sprintf("(umask go-w && mkdir -p -- %s) && %s >> %s 2>&1 # crawlctl",
-			shellQuote(filepath.Dir(logPath)), shellQuoteArgs(args), shellQuote(logPath))
+			shellQuote(parentDir(logPath)), shellQuoteArgs(args), shellQuote(logPath))
 		command = strings.ReplaceAll(command, "%", "'\\%'")
 		line := fmt.Sprintf("*/%d * * * * %s\n", minutes, command)
 		return InstallPlan{Backend: backend, Content: line}, nil
@@ -245,8 +247,8 @@ func renderLaunchd(args []string, paths Paths, every time.Duration) (string, err
 	data := map[string]any{
 		"Args":   args,
 		"Every":  int(every.Seconds()),
-		"Stdout": filepath.Join(paths.LogDir, "crawlctl.launchd.out.log"),
-		"Stderr": filepath.Join(paths.LogDir, "crawlctl.launchd.err.log"),
+		"Stdout": pathjoin.Under(paths.LogDir, "crawlctl.launchd.out.log"),
+		"Stderr": pathjoin.Under(paths.LogDir, "crawlctl.launchd.err.log"),
 	}
 	return executeTemplate(launchdTemplate, data)
 }
