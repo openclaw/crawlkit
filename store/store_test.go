@@ -782,7 +782,6 @@ func TestRelativePathsSelectOneDatabaseAcrossConnections(t *testing.T) {
 	root := t.TempDir()
 	other := t.TempDir()
 	t.Chdir(root)
-	// Characters escaped in a SQLite URI must still name the same leaf on disk.
 	name := "archives # percent %"
 	path := filepath.Join(name, "store.db")
 	ctx := context.Background()
@@ -804,7 +803,6 @@ func TestRelativePathsSelectOneDatabaseAcrossConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ro.Close()
-	// Force both pools to open a new connection after the working directory changes.
 	ro.DB().SetMaxIdleConns(0)
 	t.Chdir(other)
 	for _, db := range []*sql.DB{st.DB(), ro.DB()} {
@@ -974,7 +972,6 @@ func TestRelativeDatabaseSurvivesWorkingDirectoryAliasChange(t *testing.T) {
 	connect := func(target string) {
 		t.Helper()
 		if runtime.GOOS == "windows" {
-			// Use fixed command arguments in the temporary directory.
 			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "current", filepath.Base(target))
 			cmd.Dir = root
 			if out, err := cmd.CombinedOutput(); err != nil {

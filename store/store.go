@@ -354,8 +354,6 @@ func validatePath(path string) error {
 	return nil
 }
 
-// Bind ordinary paths to the working directory before the pool can open more
-// connections. Preserve POSIX traversal through symlinks preceding "..".
 func resolveDBPath(path string) (string, error) {
 	if err := validatePath(path); err != nil {
 		return "", err
@@ -374,8 +372,6 @@ func resolveDBPath(path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		// Bind the existing prefix (including any working-directory junction)
-		// before creating missing directories or the database.
 		for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
 			physical, err := physicalDBPath(dir)
 			if err == nil {
@@ -390,7 +386,6 @@ func resolveDBPath(path string) (string, error) {
 			}
 		}
 	}
-	// Bypass logical PWD so retargeting its symlink cannot redirect creation.
 	dir, err := pathjoin.PhysicalWorkingDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite working directory: %w", err)
@@ -398,9 +393,6 @@ func resolveDBPath(path string) (string, error) {
 	return strings.TrimSuffix(dir, "/") + "/" + path, nil
 }
 
-// Once the database exists, bind a relative name to the actual target before
-// SQLite opens any connections. Getwd may contain a POSIX symlink or Windows
-// junction that can be retargeted without changing the open database.
 func pinRelativeDBPath(original, resolved string) (string, error) {
 	if original == ":memory:" || strings.HasPrefix(original, "file:") || filepath.IsAbs(original) {
 		return resolved, nil
