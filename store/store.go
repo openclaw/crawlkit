@@ -447,9 +447,6 @@ func ensureDBFile(path string) error {
 
 type dbPublisher func(dirFD int, temp, target string) (consumed bool, err error)
 
-// A final symlink can name a database that has yet to be created. Follow
-// that link without opening an existing database descriptor: closing an
-// unrelated descriptor for that inode can release POSIX SQLite locks.
 func createDBTarget(path string, publish dbPublisher) error {
 	for depth := 0; depth <= 40; depth++ {
 		if _, err := os.Stat(path); err == nil {
@@ -463,7 +460,6 @@ func createDBTarget(path string, publish dbPublisher) error {
 			if err := prepareDBFile(path, publish); !errors.Is(err, os.ErrExist) {
 				return err
 			}
-			// Another creator won the race. Recheck the winning entry.
 		case err != nil:
 			return err
 		case info.Mode()&os.ModeSymlink == 0:
@@ -473,8 +469,6 @@ func createDBTarget(path string, publish dbPublisher) error {
 			if err != nil {
 				return fmt.Errorf("resolve sqlite target: %w", err)
 			}
-			// Readlink may strip the Windows extended-path prefix. Check the
-			// new spelling before creation can normalize it onto a neighbor.
 			if err := validatePath(target); err != nil {
 				return err
 			}
