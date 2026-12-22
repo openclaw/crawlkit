@@ -186,11 +186,9 @@ func gitNames(out string) []string {
 	return strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
 }
 
-// Git 2.43 added a distinct exit status for a missing exact ref.
 func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
 	out, err := output(ctx, opts.RepoPath, opts.Git, "show-ref", "--exists", ref)
 	if err == nil {
-		// --exists also accepts dangling symbolic refs and missing objects.
 		err = run(ctx, opts.RepoPath, opts.Git, "show-ref", "--verify", "--quiet", ref)
 		return err == nil, err
 	}
@@ -203,15 +201,13 @@ func refExists(ctx context.Context, opts Options, ref string) (bool, error) {
 			if blocked, probeErr := hasRefPrefix(ctx, opts, ref); blocked || probeErr != nil {
 				return false, probeErr
 			}
-		case 129: // Git's usage status for an unsupported option.
+		case 129:
 			return legacyRefExists(ctx, opts, ref)
 		}
 	}
 	return false, fmt.Errorf("resolve git ref %s: %w\n%s", redactGitURLs(ref), err, strings.TrimSpace(out))
 }
 
-// A valid ref and one of its descendants cannot coexist. Some files-backend
-// lookups report ENOTDIR for a descendant of a loose branch.
 func hasRefPrefix(ctx context.Context, opts Options, ref string) (bool, error) {
 	for {
 		end := strings.LastIndexByte(ref, '/')
@@ -233,8 +229,6 @@ func hasRefPrefix(ctx context.Context, opts Options, ref string) (bool, error) {
 	}
 }
 
-// Older Git uses the files backend. Its exact lookup checks packed refs, but
-// reports both a missing and an unreadable loose ref with status 1.
 func legacyRefExists(ctx context.Context, opts Options, ref string) (bool, error) {
 	if err := run(ctx, opts.RepoPath, opts.Git, "check-ref-format", ref); err != nil {
 		return false, err
