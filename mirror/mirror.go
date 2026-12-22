@@ -589,8 +589,6 @@ func run(ctx context.Context, dir, git string, args ...string) error {
 	return nil
 }
 
-// Git hooks export repository paths and revision overrides. Drop these when
-// addressing a specific mirror, keeping ordinary configuration and credentials.
 func repositoryVariable(entry string) bool {
 	name, _, _ := strings.Cut(entry, "=")
 	if runtime.GOOS == "windows" {
