@@ -19,7 +19,6 @@ import (
 	"github.com/openclaw/crawlkit/internal/filelock"
 )
 
-// Descendants must not hold output pipes forever after a command exits or is canceled.
 const commandWaitDelay = 2 * time.Second
 
 type RunOptions struct {
