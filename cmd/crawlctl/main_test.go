@@ -582,6 +582,11 @@ func TestLatestRecordsForJobsComparesFinishInstants(t *testing.T) {
 		{"2026-05-22T10:00:00Z", "2026-05-22T09:00:00-01:00", "second"},
 		{"2026-05-22T10:00:00Z", "unknown", "first"},
 		{"unknown", "2026-05-22T10:00:00Z", "second"},
+		{"", "unknown", "second"},
+		{"unknown", "", "first"},
+		{"", "", "second"},
+		{"pending", "unknown", "second"},
+		{"unknown", "pending", "first"},
 	} {
 		history := []scheduler.RunRecord{
 			{Job: "sync", ID: "first", FinishedAt: tc.first},

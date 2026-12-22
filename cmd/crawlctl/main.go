@@ -325,7 +325,6 @@ func finishedAtOrAfter(current, previous string) bool {
 	a, errA := time.Parse(time.RFC3339Nano, current)
 	b, errB := time.Parse(time.RFC3339Nano, previous)
 	if errA != nil || errB != nil {
-		// Prefer any dated record. Preserve the historical ordering for two undated records.
 		return errB != nil && (errA == nil || current >= previous)
 	}
 	return !a.Before(b)
