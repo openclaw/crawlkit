@@ -389,7 +389,7 @@ func TestRunHonorsFlagSeparatorForJobNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ordinary", "--version", "--json", "--config=literal"} {
+	for _, name := range []string{"ordinary", "--version", "--json", "--help", "--config=literal"} {
 		for _, jsonOutput := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/json=%t", name, jsonOutput), func(t *testing.T) {
 				configPath := filepath.Join(t.TempDir(), "crawlctl.toml")
@@ -512,13 +512,14 @@ func TestInstallPreservesSymlinkParentConfigPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(plan.Content, "*/12 ") || !strings.Contains(plan.Content, "'"+cwd+"/link/../crawlctl.toml'") {
+	if !strings.HasPrefix(plan.Content, "*/12 ") || !strings.Contains(plan.Content, "'"+cwd+"/link/../crawlctl.toml'") ||
+		!strings.Contains(plan.Content, "'"+cwd+"/link/../logs/crawlctl-cron.log'") {
 		t.Fatalf("schedule selected a different config: %s", plan.Content)
 	}
 }
 
 func TestLogsSelectsFlagLikeJobNames(t *testing.T) {
-	for _, name := range []string{"plain", "--version", "--json", "--config=literal", "--tail=1", "--"} {
+	for _, name := range []string{"plain", "--version", "--json", "--help", "--config=literal", "--tail=1", "--"} {
 		t.Run(name, func(t *testing.T) {
 			configPath := filepath.Join(t.TempDir(), "crawlctl.toml")
 			paths, err := scheduler.Save(configPath, scheduler.DefaultConfig(), false)

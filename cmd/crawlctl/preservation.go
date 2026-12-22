@@ -17,8 +17,13 @@ import (
 )
 
 func (a *app) runPreservation(ctx context.Context, args []string) error {
+	const usage = "usage: crawlctl preservation <upload|download|inspect|verify> [flags]"
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(a.stdout, usage)
+		return nil
+	}
 	if len(args) == 0 || (args[0] != "upload" && args[0] != "download" && args[0] != "inspect" && args[0] != "verify") {
-		return usageError{errors.New("usage: crawlctl preservation <upload|download|inspect|verify> [flags]")}
+		return usageError{errors.New(usage)}
 	}
 	command := args[0]
 	fs := commandFlags("preservation " + command)

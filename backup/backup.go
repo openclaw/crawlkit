@@ -247,14 +247,16 @@ func readSnapshotProfile(profile CryptoProfile, manifest Manifest, load func(Sha
 		if got := SHA256Hex(plaintext); got != shard.SHA256 {
 			return nil, fmt.Errorf("backup shard hash mismatch for %s", shard.Path)
 		}
-		rows := 0
-		for _, line := range bytes.Split(plaintext, []byte{'\n'}) {
-			if len(bytes.TrimSpace(line)) != 0 {
-				rows++
+		if profile == CryptoProfileHybrid {
+			rows := 0
+			for line := range bytes.SplitSeq(plaintext, []byte{'\n'}) {
+				if len(bytes.TrimSpace(line)) != 0 {
+					rows++
+				}
 			}
-		}
-		if profile == CryptoProfileHybrid && rows != shard.Rows {
-			return nil, fmt.Errorf("backup shard row count mismatch for %s", shard.Path)
+			if rows != shard.Rows {
+				return nil, fmt.Errorf("backup shard row count mismatch for %s", shard.Path)
+			}
 		}
 		out = append(out, DecodedShard{Entry: shard, Plaintext: plaintext})
 	}

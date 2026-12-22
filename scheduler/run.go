@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/openclaw/crawlkit/internal/filelock"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 )
 
 const commandWaitDelay = 2 * time.Second
@@ -42,6 +43,10 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 		opts.Stderr = io.Discard
 	}
 	if err := ensureRuntimeDirs(opts.Paths); err != nil {
+		return nil, err
+	}
+	logDir, err := pathjoin.AbsoluteDir(opts.Paths.LogDir)
+	if err != nil {
 		return nil, err
 	}
 	release, err := acquireLock(opts.Paths.LockPath)
@@ -92,7 +97,7 @@ func Run(ctx context.Context, opts RunOptions) ([]RunRecord, error) {
 			if len(opts.Names) == 0 && !jobDue(now(), every, lastRun, ok) {
 				continue
 			}
-			record := runCommand(ctx, now, opts.Paths.LogDir, name, item.repo, item.command, job.WorkDir, job.Env, opts.Config.Runner.MaxLogBytes)
+			record := runCommand(ctx, now, logDir, name, item.repo, item.command, job.WorkDir, job.Env, opts.Config.Runner.MaxLogBytes)
 			records = append(records, record)
 			if err := appendHistory(opts.Paths.History, record); err != nil && historyErr == nil {
 				historyErr = err
@@ -271,7 +276,7 @@ func ensureRuntimeDirs(paths Paths) error {
 }
 
 func acquireLock(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(parentDir(path), 0o700); err != nil {
 		return nil, err
 	}
 	lock, err := filelock.Acquire(path)

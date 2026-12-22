@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openclaw/crawlkit/config"
+	"github.com/openclaw/crawlkit/internal/pathjoin"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -45,6 +46,14 @@ type Paths struct {
 	History    string
 }
 
+func parentDir(path string) string {
+	dir, _ := filepath.Split(path)
+	if pathjoin.HasPOSIXParent(dir) {
+		return strings.TrimRight(dir, "/")
+	}
+	return filepath.Dir(path)
+}
+
 func DefaultPaths(configPath string) (Paths, error) {
 	trimmed := strings.TrimSpace(configPath)
 	customConfig := trimmed != ""
@@ -61,20 +70,20 @@ func DefaultPaths(configPath string) (Paths, error) {
 	} else {
 		configPath = config.ExpandHome(configPath)
 	}
-	base := filepath.Dir(configPath)
+	base := parentDir(configPath)
 	logDir := defaults.LogDir
-	stateDir := filepath.Join(defaults.BaseDir, "state")
+	stateDir := pathjoin.Under(defaults.BaseDir, "state")
 	if customConfig {
-		logDir = filepath.Join(base, "logs")
-		stateDir = filepath.Join(base, "state")
+		logDir = pathjoin.Under(base, "logs")
+		stateDir = pathjoin.Under(base, "state")
 	}
 	return Paths{
 		ConfigPath: configPath,
 		BaseDir:    base,
 		LogDir:     logDir,
 		StateDir:   stateDir,
-		LockPath:   filepath.Join(stateDir, "crawlctl.lock"),
-		History:    filepath.Join(stateDir, "runs.jsonl"),
+		LockPath:   pathjoin.Under(stateDir, "crawlctl.lock"),
+		History:    pathjoin.Under(stateDir, "runs.jsonl"),
 	}, nil
 }
 
