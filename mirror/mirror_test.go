@@ -1792,6 +1792,9 @@ func TestMirrorUsesRequestedRepositoryFromGitHook(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", caller.RepoPath)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
 	t.Setenv("GIT_COMMON_DIR", gitDir)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "crawlkit.hook-marker")
+	t.Setenv("GIT_CONFIG_VALUE_0", "from hook")
 	t.Chdir(target.RepoPath)
 	ambient, err := ResolveCommit(ctx, Options{}, "HEAD")
 	if err != nil || ambient != other {
@@ -1800,6 +1803,10 @@ func TestMirrorUsesRequestedRepositoryFromGitHook(t *testing.T) {
 	got, err := ResolveCommit(ctx, target, "HEAD")
 	if err != nil || got != want {
 		t.Fatalf("resolved %s, want target %s: %v", got, want, err)
+	}
+	marker, err := output(ctx, target.RepoPath, "git", "config", "--null", "--get", "crawlkit.hook-marker")
+	if err != nil || marker != "from hook\x00" {
+		t.Fatalf("inherited Git config = %q, error %v", marker, err)
 	}
 	if _, err := CreateImmutableTag(ctx, target, "fixture-target"); err != nil {
 		t.Fatal(err)
@@ -1849,7 +1856,7 @@ func TestMirrorRepositoryVariableNames(t *testing.T) {
 	if got := repositoryVariable("git_dir=fixture"); got != (runtime.GOOS == "windows") {
 		t.Fatalf("lowercase repository variable filtered = %t", got)
 	}
-	for _, entry := range []string{"GIT_TRACE=1", "GIT_CONFIG_COUNT=0", "GIT_AUTHOR_NAME=fixture"} {
+	for _, entry := range []string{"GIT_TRACE=1", "GIT_CONFIG_COUNT=0", "GIT_AUTHOR_NAME=fixture", "GIT_ASKPASS=fixture"} {
 		if repositoryVariable(entry) {
 			t.Fatalf("filtered ordinary configuration %q", entry)
 		}
