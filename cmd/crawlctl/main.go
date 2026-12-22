@@ -422,14 +422,12 @@ func (a *app) runInstall(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Scheduled commands may start outside the caller's working directory.
 	if !filepath.IsAbs(paths.ConfigPath) {
 		if filepath.Separator == '/' {
 			cwd, err := os.Getwd()
 			if err != nil {
 				return err
 			}
-			// Cleaning Unix components can change symlink/.. traversal.
 			configPath = strings.TrimSuffix(cwd, "/") + "/" + paths.ConfigPath
 		} else {
 			configPath, err = filepath.Abs(paths.ConfigPath)
