@@ -869,6 +869,13 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("invalid ref\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	missingObject, err := output(ctx, opts.RepoPath, opts.Git, "hash-object", "--no-filters", broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(broken), "missing-object"), []byte(missingObject), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	unreadable := filepath.Join(opts.RepoPath, ".git", "refs", "heads", "restricted")
 	if err := os.WriteFile(unreadable, []byte("ref: refs/heads/main\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -895,6 +902,7 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 				{"refs/heads/main", true, false},
 				{"refs/heads/missing", false, false},
 				{"refs/heads/broken", false, true},
+				{"refs/heads/missing-object", false, true},
 				{"refs/heads/dangling", false, true},
 				{"refs/heads/release/topic", false, false},
 			} {
@@ -905,6 +913,32 @@ func TestRefExistsDistinguishesMissingFromBroken(t *testing.T) {
 			}
 		})
 	}
+	t.Run("unsupported-option", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("uses a POSIX Git wrapper")
+		}
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "attempted")
+		t.Setenv("REF_PROBE_MARKER", marker)
+		fallback := opts
+		fallback.Git = filepath.Join(dir, "git-probe")
+		script := `#!/bin/sh
+if [ "$1" = show-ref ] && [ "$2" = --exists ] && [ "$3" = refs/heads/main ]; then
+	: > "$REF_PROBE_MARKER"
+	exit 129
+fi
+exec git "$@"
+`
+		if err := os.WriteFile(fallback.Git, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if found, err := refExists(t.Context(), fallback, "refs/heads/main"); err != nil || !found {
+			t.Fatalf("packed ref after unsupported option = %v, %v", found, err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("missing --exists probe: %v", err)
+		}
+	})
 }
 
 func TestLegacyRefLookupPreservesCancellation(t *testing.T) {
