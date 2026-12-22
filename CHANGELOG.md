@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use CodeQL Action 4.39.7 for the upstream fix to token redaction in debug artifacts.
+
 - Development: use the tiny AWS Crabbox class and automatic root disk sizing for routine checks.
 
 ## 0.20.0 - 2026-12-21
