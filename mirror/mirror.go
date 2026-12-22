@@ -138,7 +138,6 @@ func PullCurrent(ctx context.Context, opts Options) error {
 	if !remoteExists {
 		trackedRemote, err := output(ctx, opts.RepoPath, opts.Git, "config", "--null", "--get", "branch."+opts.Branch+".remote")
 		if err != nil {
-			// git config --get returns status 1 for a missing key.
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && exit.ExitCode() == 1 {
 				return nil
@@ -183,7 +182,6 @@ func SyncCurrentForWrite(ctx context.Context, opts Options) error {
 	return syncBranchForWrite(ctx, opts)
 }
 
-// Git ref and remote names may contain Unicode whitespace. Only split record terminators.
 func gitNames(out string) []string {
 	return strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' })
 }
