@@ -7,7 +7,6 @@ import (
 	"simd"
 )
 
-// Bound each lane to 16 products regardless of the hardware vector width.
 const simdBlockIters = 16
 
 // Reserve stack space for up to 2048-bit SVE vectors.
@@ -35,7 +34,6 @@ func normSquaredSIMD(values []float32, blockIters int) float64 {
 			v := simd.LoadFloat32s(values[i:])
 			partial = v.MulAdd(v, partial)
 		}
-		// Flush bounded lane sums into float64 before rounding error grows.
 		partial.Store(lanes[:])
 		for _, value := range lanes[:width] {
 			sum += float64(value)
@@ -44,7 +42,6 @@ func normSquaredSIMD(values []float32, blockIters int) float64 {
 	for _, value := range values[i:] {
 		sum += float64(value) * float64(value)
 	}
-	// Float64 preserves the scalar range for tiny, huge, and non-finite inputs.
 	if sum < 1e-30 || math.IsInf(sum, 0) || math.IsNaN(sum) {
 		return normSquaredScalar(values)
 	}
@@ -86,7 +83,6 @@ func dotNormSIMD(query []float32, queryNorm float64, candidate []float32, blockI
 		dot += q * v
 		sum += v * v
 	}
-	// The norm product bounds each product; keep float32 range risks scalar.
 	normProduct := queryNorm * math.Sqrt(sum)
 	if sum < 1e-30 || !(normProduct >= 1e-30 && normProduct <= 1e30) || math.IsInf(dot, 0) || math.IsNaN(dot) {
 		return dotNormScalar(query, candidate)
