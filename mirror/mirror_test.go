@@ -1240,7 +1240,10 @@ func TestSyncCurrentForWritePreservesLegacyBranch(t *testing.T) {
 	if err := run(ctx, "", "git", "clone", "--branch", "legacy", remote, repo); err != nil {
 		t.Fatal(err)
 	}
-	// A tag with the same name makes symbolic-ref --short report "heads/legacy".
+	seedHead, err := ResolveCommit(ctx, seedOpts, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := run(ctx, repo, "git", "tag", "--no-sign", "legacy"); err != nil {
 		t.Fatal(err)
 	}
@@ -1262,6 +1265,9 @@ func TestSyncCurrentForWritePreservesLegacyBranch(t *testing.T) {
 		t.Fatalf("branch = %q, want legacy", strings.TrimSpace(branch))
 	}
 	localOpts := Options{RepoPath: repo, Branch: "main"}
+	if tagHead, err := ResolveCommit(ctx, localOpts, "refs/tags/legacy"); err != nil || tagHead != seedHead {
+		t.Fatalf("legacy tag after sync = %q, %v, want %q", tagHead, err, seedHead)
+	}
 	writeTestCommit(t, ctx, localOpts, "local-snapshot.txt", "local\n", "archive: local snapshot")
 	if tag, err := CreateImmutableTag(ctx, localOpts, "snapshot/legacy"); err != nil || tag != "snapshot/legacy" {
 		t.Fatalf("legacy snapshot tag = %q, %v", tag, err)
