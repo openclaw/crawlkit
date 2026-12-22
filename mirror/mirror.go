@@ -648,8 +648,6 @@ func redactGitURLs(text string) string {
 			parsed.User = url.User("REDACTED")
 			return parsed.String()
 		}
-		// Git also reports malformed URLs; invalid escapes must not bypass
-		// userinfo redaction in an otherwise recognizable authority.
 		scheme, rest, ok := strings.Cut(raw, "://")
 		if !ok {
 			return raw
