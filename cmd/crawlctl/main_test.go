@@ -669,7 +669,6 @@ func TestPrelaunchFailureReportsDiagnosticWithoutLog(t *testing.T) {
 			t.Fatalf("legacy %t: logs %q, error %v", legacy, out.String(), err)
 		}
 	}
-	// Older commands could record a path before opening their log failed.
 	records[0].Command = []string{"unused"}
 	records[0].Error = "opening the original log failed"
 	data, err := json.Marshal(records[0])

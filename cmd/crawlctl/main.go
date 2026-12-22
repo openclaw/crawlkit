@@ -383,7 +383,6 @@ func (a *app) runLogs(args []string) error {
 		}
 		if record.LogPath != "" || record.Error == "" {
 			err := printTail(a.stdout, record.LogPath, tail)
-			// Older prelaunch failures recorded a path without creating the log.
 			if !errors.Is(err, os.ErrNotExist) || record.Error == "" {
 				return err
 			}
