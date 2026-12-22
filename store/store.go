@@ -202,8 +202,6 @@ func (s *Store) Migrate(ctx context.Context, target int, apply func(tx *sql.Tx, 
 		}
 	}
 	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		// Make the first statement a write so competing migrators read the
-		// version after obtaining their turn, including on WAL databases.
 		if _, err := tx.ExecContext(ctx, `delete from main.schema_migrations where 0`); err != nil {
 			return fmt.Errorf("reserve schema migration: %w", err)
 		}
@@ -230,8 +228,6 @@ func advanceSchemaVersion(ctx context.Context, tx *sql.Tx, version int, apply fu
 		return nil
 	}
 	if apply != nil {
-		// A constraint using ON CONFLICT ROLLBACK can end the SQLite
-		// transaction while database/sql still has a live *sql.Tx.
 		if _, err := tx.ExecContext(ctx, "savepoint crawlkit_migration"); err != nil {
 			return fmt.Errorf("guard schema migration: %w", err)
 		}
@@ -273,7 +269,6 @@ func hasSchemaVersionTable(ctx context.Context, db interface {
 		if err := rows.Scan(&name); err != nil {
 			return false, err
 		}
-		// SQLite folds identifier letters independently of application collations.
 		if sqlident.Key(name) == "schema_migrations" {
 			return true, nil
 		}

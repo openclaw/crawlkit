@@ -709,7 +709,6 @@ func TestEnsureSchemaVersionDoesNotOverwriteConcurrentUpgrade(t *testing.T) {
 		return driverConn.(sqlite.AuthorizerRegisterer).RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, operation, _, _, _ string) sqlite.AuthorizerReturnCode {
 			if !upgraded && action == sqlite.AuthTransaction && operation == "BEGIN" {
 				upgraded = true
-				// Advance the other connection just before the older writer's transaction starts.
 				upgradeErr = newer.EnsureSchemaVersion(ctx, 3)
 			}
 			return sqlite.AuthorizerOK
@@ -850,7 +849,6 @@ func TestCreateDatabaseBelowSymlinkTraversal(t *testing.T) {
 }
 
 func TestSchemaVersionWithApplicationCollation(t *testing.T) {
-	// RegisterCollationUtf8 applies to all subsequently opened connections.
 	if os.Getenv("CRAWLKIT_STORE_COLLATION_FIXTURE") != "1" {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestSchemaVersionWithApplicationCollation$")
 		cmd.Env = append(os.Environ(), "CRAWLKIT_STORE_COLLATION_FIXTURE=1")
