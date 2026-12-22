@@ -119,8 +119,6 @@ func TestConcurrentFinishCapturesAConsistentCount(t *testing.T) {
 				counts[record.Sample] = *record.Done
 			}
 		}
-		// Add then Set passes through 0, 1, 4. Set then Add passes
-		// through 0, 4, 5. Handler delivery order does not affect the count.
 		overlap, sampled := counts["overlap"]
 		settled := counts["settled"]
 		if !sampled || !(settled == 4 && slices.Contains([]int{0, 1, 4}, overlap) ||
@@ -161,7 +159,6 @@ func TestTrackerAddSaturatesWithoutOverflow(t *testing.T) {
 				tracker.Set(start)
 				before := tracker.current()
 				tracker.Add(delta)
-				// Compute the expected value without fixed-width addition.
 				sum := new(big.Int).Add(big.NewInt(before), big.NewInt(delta))
 				limit := int64(math.MaxInt64)
 				if total > 0 {
