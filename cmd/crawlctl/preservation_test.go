@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -78,8 +79,8 @@ func TestPreservationFileRangesReassembleOriginal(t *testing.T) {
 	for i, span := range [][2]int{{0, 13}, {13, len(data) - 13}} {
 		archive := "pack/" + strconv.Itoa(i)
 		common := []string{"--endpoint", server.URL, "--app", "gitcrawl", "--archive", archive}
-		var output bytes.Buffer
-		a := app{stdout: &output, stderr: io.Discard}
+		var uploaded, resumed bytes.Buffer
+		a := app{stdout: &uploaded, stderr: io.Discard}
 		args := append([]string{"upload"}, common...)
 		args = append(args, "--file-range", "part="+strconv.Itoa(span[0])+":"+strconv.Itoa(span[1])+":"+source, "--chunk-size", "4")
 		if err := a.runPreservation(context.Background(), args); err != nil {
@@ -88,6 +89,7 @@ func TestPreservationFileRangesReassembleOriginal(t *testing.T) {
 		mu.Lock()
 		before := chunkPuts
 		mu.Unlock()
+		a.stdout = &resumed
 		if err := a.runPreservation(context.Background(), append(args, "--resume")); err != nil {
 			t.Fatal(err)
 		}
@@ -96,12 +98,17 @@ func TestPreservationFileRangesReassembleOriginal(t *testing.T) {
 			t.Error("resume retransmitted existing chunks")
 		}
 		mu.Unlock()
-		// Both invocations returned receipts; decode the first one.
-		var receipt remote.PreservationReceipt
-		if err := json.NewDecoder(&output).Decode(&receipt); err != nil {
+		var receipt, resumedReceipt remote.PreservationReceipt
+		if err := json.Unmarshal(uploaded.Bytes(), &receipt); err != nil {
 			t.Fatal(err)
 		}
-		if receipt.Manifest.Files[0].SHA256 != digest(data[span[0]:span[0]+span[1]]) || receipt.RestoreQualified {
+		if err := json.Unmarshal(resumed.Bytes(), &resumedReceipt); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(resumedReceipt, receipt) {
+			t.Fatalf("resume receipt differs from upload: got %+v, want %+v", resumedReceipt, receipt)
+		}
+		if len(receipt.Manifest.Files) != 1 || receipt.Manifest.Files[0].SHA256 != digest(data[span[0]:span[0]+span[1]]) || receipt.RestoreQualified {
 			t.Fatal("range receipt does not describe the exact section")
 		}
 		destination := filepath.Join(t.TempDir(), "restored")
