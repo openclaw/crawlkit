@@ -1287,12 +1287,18 @@ func TestCleanSQLiteSidecarsWalksPhysicalParent(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(base, "archive.db-wal")); err != nil || string(data) != "fixture" {
 		t.Fatalf("neighboring sidecar changed: %q, %v", data, err)
 	}
-	// WalkDir leaves terminal directory symlinks alone.
 	if err := os.Symlink(base, filepath.Join(selected, "terminal")); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := CleanSQLiteSidecars(root + "/terminal"); err != nil || removed != 0 {
+	terminal := root + "/terminal"
+	if removed, err := CleanSQLiteSidecars(terminal); err != nil || removed != 0 {
 		t.Fatalf("terminal symlink cleanup = %d, %v", removed, err)
+	}
+	if target, err := os.Readlink(terminal); err != nil || target != base {
+		t.Fatalf("terminal symlink = %q, %v; want %q", target, err, base)
+	}
+	if data, err := os.ReadFile(filepath.Join(base, "archive.db-wal")); err != nil || string(data) != "fixture" {
+		t.Fatalf("terminal symlink target changed: %q, %v", data, err)
 	}
 }
 
@@ -1932,6 +1938,9 @@ func TestEnsureRepoRecognizesExistingRepoAfterCreatingTraversal(t *testing.T) {
 	}
 	if err := EnsureRepo(ctx, Options{RepoPath: "missing/../archive", Branch: "main"}); err != nil {
 		t.Fatal(err)
+	}
+	if info, err := os.Stat("missing/../archive/.git"); err != nil || !info.IsDir() {
+		t.Fatalf("metadata through new parent = %v, %v", info, err)
 	}
 	branch, err := output(ctx, "archive", "git", "symbolic-ref", "HEAD")
 	if err != nil || strings.TrimSpace(branch) != "refs/heads/topic" {

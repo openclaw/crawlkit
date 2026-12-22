@@ -33,8 +33,6 @@ func EnsureRepo(ctx context.Context, opts Options) error {
 	if strings.TrimSpace(opts.RepoPath) == "" {
 		return errors.New("repo path is required")
 	}
-	// Preserve the literal parent so the filesystem traverses symlinks before
-	// "..". Create missing ancestors before deciding whether the repo exists.
 	parent, _ := filepath.Split(opts.RepoPath)
 	if parent != "" && (opts.Remote != "" || pathjoin.HasPOSIXParent(opts.RepoPath)) {
 		if err := os.MkdirAll(parent, creationDirMode(opts)); err != nil {
@@ -475,8 +473,6 @@ func CleanSQLiteSidecars(rootDir string) (int, error) {
 	if strings.TrimSpace(rootDir) == "" {
 		return 0, errors.New("root dir is required")
 	}
-	// WalkDir joins child names lexically. Resolve a selected directory
-	// before descending, while preserving WalkDir's terminal symlink behavior.
 	if pathjoin.HasPOSIXParent(rootDir) {
 		info, err := os.Lstat(rootDir)
 		if err != nil {
