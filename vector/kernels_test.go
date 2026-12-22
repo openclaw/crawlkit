@@ -123,7 +123,6 @@ func adversarialVectors(dimensions int) [][2][]float32 {
 		}
 		pairs = append(pairs, [2][]float32{q, c})
 	}
-	// Concentrate small squares in one lane for every supported vector width.
 	for _, width := range []int{4, 8, 16, 32, 64} {
 		q, c := make([]float32, dimensions), make([]float32, dimensions)
 		q[0] = 1
