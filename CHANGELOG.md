@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.1 - 2026-12-22
+
+**Highlights:** `crawlctl` keeps logs, locks and history with the selected config and shows help for each subcommand. Reading large backups uses less memory. The CodeQL update fixes token redaction in debug artifacts.
+
 - Keep `crawlctl` logs readable across working directories, including earlier relative log entries. On POSIX, keep locks, history and logs beside the config when its path traverses a symlink followed by `..`. Stop old runners using these paths before upgrading.
 
 - Show command usage for `crawlctl <command> --help` and `-h`.
