@@ -327,6 +327,8 @@ func TestVersionLess(t *testing.T) {
 		{"v1.0-1", "v1.0--1", true},
 		{"v1.0--1", "v1.0-1", false},
 		{"01.02.00", "1.2", false},
+		{"1.2", "01.02.00", false},
+		{"v1.2-rc.99999999999999999998", "v01.02.00-rc.99999999999999999999", true},
 	}
 	for _, tt := range tests {
 		if got := versionLess(tt.current, tt.latest); got != tt.want {

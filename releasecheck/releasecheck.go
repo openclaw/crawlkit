@@ -382,7 +382,6 @@ func versionParts(v string) ([3]string, string, bool) {
 	return [3]string{match[1], match[2], match[3]}, match[4], true
 }
 
-// Drop leading zeros and treat missing core components as zero. Comparing digit counts avoids a machine-dependent version limit.
 func compareDigits(a, b string) int {
 	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
 	if order := cmp.Compare(len(a), len(b)); order != 0 {
