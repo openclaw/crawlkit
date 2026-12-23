@@ -261,7 +261,7 @@ func validateIdentifiers(values ...string) error {
 		if _, err := sqlident.Quote(value); err != nil {
 			return fmt.Errorf("invalid sync state identifier %q", value)
 		}
-		if i == 0 { // Table names occupy a separate namespace.
+		if i == 0 {
 			continue
 		}
 		key := sqlident.Key(value)
@@ -280,9 +280,6 @@ func mappedValues(params, declared string) string {
 	return "select " + params + " where 1" + declared
 }
 
-// SQLite accepts hidden rowid aliases as ordinary SELECT and INSERT targets.
-// JOIN USING resolves declared column names at prepare time. The empty join
-// adds no rows and binds the check to the very statement that uses the table.
 func declaredRowIDFields(table string, columns ...string) string {
 	var names, projected []string
 	for _, column := range columns {
