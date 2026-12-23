@@ -22,7 +22,6 @@ func TestValidateEscapedCodeUnits(t *testing.T) {
 		}
 		check("\"\\uD800"+escape+"\"", unit >= 0xdc00)
 		check("\""+escape+"\\uDFFF\"", unit < 0xdc00)
-		// A second backslash makes the apparent Unicode escape literal.
 		check("\"\\"+escape+"\"", true)
 		check("\""+escape+"\\\\uDC00\"", false)
 	}
@@ -40,8 +39,6 @@ func FuzzValidateJSONStrings(f *testing.F) {
 		if err := Validate(encoded); err != nil {
 			t.Fatalf("rejected a JSON-encoded string: %v", err)
 		}
-		// encoding/json accepts invalid UTF-8 bytes in strings. Validate
-		// must reject the text before a decoder replaces a byte with U+FFFD.
 		raw := append([]byte{'"', 0xff}, encoded[1:]...)
 		if !json.Valid(raw) {
 			t.Fatal("fixture no longer has valid JSON syntax")
