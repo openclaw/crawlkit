@@ -609,8 +609,9 @@ func TestEmbeddingResponseRejectsRepeatedFields(t *testing.T) {
 		{ProviderOllama, `{"embeddings":[[1]],"Embeddings":[[2]]}`},
 		{ProviderOllama, `{"model":"","model":"other","embeddings":[[1]]}`},
 	} {
-		if _, err := embedFixtureReply(t, tc.name, tc.body); err == nil {
-			t.Errorf("%s accepted repeated fields in %s", tc.name, tc.body)
+		_, err := embedFixtureReply(t, tc.name, tc.body)
+		if err == nil || !strings.Contains(err.Error(), "repeated field") {
+			t.Errorf("%s: expected a repeated field error for %s, got %v", tc.name, tc.body, err)
 		}
 	}
 }
