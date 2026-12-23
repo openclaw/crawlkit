@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	maxExactJSONInteger = 1<<53 - 1
-	maxSnapshotRowBytes = 64 * 1024 * 1024
+	maxExactJSONInteger    = 1<<53 - 1
+	maxSnapshotNumberBytes = 4096
+	maxSnapshotRowBytes    = 64 * 1024 * 1024
 )
 
 // Decode with exact tokens first, then restore the ordinary legacy callback
@@ -87,8 +88,7 @@ func readSnapshotValue(decoder *json.Decoder, legacyWriter bool) (any, error) {
 }
 
 func snapshotNumber(token string, legacyWriter bool) (any, error) {
-	// Bound exact decimal work even for adversarial, otherwise valid JSON.
-	if len(token) > 4096 {
+	if len(token) > maxSnapshotNumberBytes {
 		return nil, errors.New("JSON number exceeds supported precision")
 	}
 	f, err := strconv.ParseFloat(token, 64)
