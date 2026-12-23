@@ -230,8 +230,7 @@ func TestResolveShardPathRejectsEscapes(t *testing.T) {
 	}
 }
 
-func TestHistoryDiscardsEntriesAfterManifestReadFailure(t *testing.T) {
-	// History fetches a configured origin. Keep repository setup and transport local to this fixture.
+func TestHistoryReturnsNoEntriesOnReadFailure(t *testing.T) {
 	empty := t.TempDir()
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(empty, "gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -262,6 +261,14 @@ func TestHistoryDiscardsEntriesAfterManifestReadFailure(t *testing.T) {
 	var syntax *json.SyntaxError
 	if !errors.As(err, &syntax) || entries != nil {
 		t.Fatalf("history containing invalid older manifest = %#v, %v", entries, err)
+	}
+
+	if err := mirror.EnsureRepo(ctx, mirror.Options{RepoPath: opts.RepoPath, Remote: opts.RepoPath}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err = History(ctx, opts, 1)
+	if err == nil || entries != nil {
+		t.Fatalf("history after a blocked origin fetch = %#v, %v", entries, err)
 	}
 }
 
