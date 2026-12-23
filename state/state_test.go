@@ -203,7 +203,6 @@ func TestMappedStoresRejectOverlappingColumns(t *testing.T) {
 	if _, err := NewCursorMapped(nil, CursorMapping{Table: "s", Source: "source", EntityType: "type", EntityID: "id", Cursor: "at", SyncedAt: "At"}); err == nil {
 		t.Fatal("cursor and timestamp accepted the same SQLite column")
 	}
-	// Table and column namespaces are separate; non-ASCII identifier letters are case-sensitive.
 	if _, err := NewScopedMapped(nil, ScopedMapping{Table: "scope", Scope: "scope", Cursor: "Ä", UpdatedAt: "ä"}); err != nil {
 		t.Fatalf("distinct SQLite columns: %v", err)
 	}
@@ -330,6 +329,15 @@ func TestMappedRowIDFieldsMustBeDeclared(t *testing.T) {
 	}
 	if _, ok, err := s.Get(ctx, "1"); ok || err != nil {
 		t.Fatalf("rolled-back cursor = %t, %v", ok, err)
+	}
+	if _, err := conn.ExecContext(ctx, "create temp table records(id integer primary key, at text)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(ctx, "1", "2"); err == nil {
+		t.Fatal("wrote an implicit rowid after a temporary table shadowed records")
+	}
+	if _, ok, err := s.Get(ctx, "1"); err == nil || ok {
+		t.Fatalf("read a shadowed rowid = %t, %v", ok, err)
 	}
 }
 
