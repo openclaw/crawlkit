@@ -183,7 +183,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case contextDoneMsg:
 		return m, tea.Quit
 	case tea.MouseMsg:
-		// The status and controls occupy the last two visible lines.
 		if typed.Y >= max(1, m.height-2) {
 			return m, nil
 		}
