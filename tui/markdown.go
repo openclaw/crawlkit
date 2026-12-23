@@ -5,6 +5,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/openclaw/crawlkit/output"
 )
 
 func tuiRule(width int) string {
@@ -136,7 +137,7 @@ func normalizeReferenceLink(url string) string {
 }
 
 func stripTerminalControls(value string) string {
-	return ansi.Strip(value)
+	return output.EscapeText(ansi.Strip(value))
 }
 
 func trimTrailingBlankLines(lines []string) []string {

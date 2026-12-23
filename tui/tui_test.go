@@ -141,6 +141,23 @@ func TestRowItemKeepsExplicitDetailAndStripsTerminalControls(t *testing.T) {
 	}
 }
 
+func TestRowItemShowsControlCharactersAsCodes(t *testing.T) {
+	item := Row{
+		Title:  "one\a \u009btwo\nthree 👋🏽",
+		Text:   "four\tfive\nsix\x7f\u2028 שלום",
+		Author: "sam\b",
+	}.ItemForLayout(LayoutChat)
+	if want := `one\u0007 \u009btwo three 👋🏽`; item.Title != want {
+		t.Fatalf("title = %q, want %q", item.Title, want)
+	}
+	if want := "four\tfive\nsix\\u007f\\u2028 שלום"; item.Text != want {
+		t.Fatalf("text = %q, want %q", item.Text, want)
+	}
+	if want := `sam\u0008`; item.Author != want {
+		t.Fatalf("author = %q, want %q", item.Author, want)
+	}
+}
+
 func TestChatLayoutIndentsReplyRows(t *testing.T) {
 	item := Row{
 		Source:    "discord",
