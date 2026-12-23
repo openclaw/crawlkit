@@ -159,6 +159,16 @@ func TestSnapshotTextValidation(t *testing.T) {
 			t.Fatalf("invalid row accepted: %s", line)
 		}
 	}
+	const prefix = "1."
+	number := prefix + strings.Repeat("0", 4096-len(prefix))
+	row, err := decodeSnapshotRow([]byte(`{"value":`+number+`}`), false)
+	if err != nil || row["value"] != float64(1) {
+		t.Fatalf("at token limit: value = %v, err = %v", row["value"], err)
+	}
+	row, err = decodeSnapshotRow([]byte(`{"value":`+number+`0}`), false)
+	if row != nil || err == nil || err.Error() != "JSON number exceeds supported precision" {
+		t.Fatalf("above token limit: row = %v, err = %v", row, err)
+	}
 	if _, err := decodeSnapshotRow([]byte(`{"value":0.`+strings.Repeat("0", 4096)+`1}`), false); err == nil {
 		t.Fatal("unbounded number accepted")
 	}
