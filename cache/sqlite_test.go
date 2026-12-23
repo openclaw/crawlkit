@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -576,19 +577,28 @@ func TestSQLiteBundlePromotesRequestedMainSpelling(t *testing.T) {
 }
 
 func TestSnapshotSQLiteStagesLongBundleNames(t *testing.T) {
+	for _, memberBytes := range []int{253, 255, 256} {
+		t.Run(fmt.Sprintf("%d-byte-member", memberBytes), func(t *testing.T) {
+			testSQLiteBundleMemberLength(t, memberBytes)
+		})
+	}
+}
+
+func testSQLiteBundleMemberLength(t *testing.T, memberBytes int) {
+	t.Helper()
+	const walSuffix = "-wal"
 	source := filepath.Join(t.TempDir(), "source.db")
 	dest := t.TempDir()
-	name := strings.Repeat("x", 249)
+	name := strings.Repeat("x", memberBytes-len(walSuffix))
 	target := filepath.Join(dest, name)
-	suffixes := []string{"", "-wal", "-shm"}
+	suffixes := []string{"", walSuffix, "-shm"}
 	for _, suffix := range suffixes {
 		writeFile(t, source+suffix, "captured"+suffix)
 	}
-	// Measure the native final-name budget using the longest requested member.
-	probe := target + "-wal"
-	probeErr := os.WriteFile(probe, nil, 0o600)
+	longestMember := target + walSuffix
+	probeErr := os.WriteFile(longestMember, nil, 0o600)
 	if probeErr == nil {
-		if err := os.Remove(probe); err != nil {
+		if err := os.Remove(longestMember); err != nil {
 			t.Fatal(err)
 		}
 	} else if !errors.Is(probeErr, syscall.ENAMETOOLONG) &&
