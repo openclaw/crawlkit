@@ -14,7 +14,7 @@ func TestEscapeLineAndText(t *testing.T) {
 		{"layout", "a\tb\nc", `a\u0009b\u000ac`, "a\tb\nc"},
 		{"carriage return", "a\r\nb\rc", `a\u000d\u000ab\u000dc`, "a\nb\\u000dc"},
 		{"separators", "a\u2028b\u2029c", `a\u2028b\u2029c`, `a\u2028b\u2029c`},
-		{"invalid UTF-8", "a\x9bb", "a\ufffdb", "a\ufffdb"},
+		{"invalid UTF-8", "a\x9bb\ufffd", "a\\x9bb\ufffd", "a\\x9bb\ufffd"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
