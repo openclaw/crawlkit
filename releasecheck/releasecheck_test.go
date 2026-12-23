@@ -363,8 +363,11 @@ func TestReleaseCacheRequiresMatchingSource(t *testing.T) {
 	opts := Options{AppName: "fixture", Owner: "first", Repo: "one", CacheDir: t.TempDir(), CurrentVersion: "v1", Client: server.Client()}
 	now := time.Now()
 	opts.Now = func() time.Time { return now }
-	// A record from a previous version carries no release source.
 	writeCache(opts, cacheFile{CheckedAt: now, LatestVersion: "v100"})
+	legacy, ok := readCache(opts)
+	if !ok || !legacy.CheckedAt.Equal(now) || legacy.LatestVersion != "v100" || legacy.SourceSHA256 != "" {
+		t.Fatalf("legacy cache record = %+v, ok = %v", legacy, ok)
+	}
 	for _, tc := range []struct{ owner, repo, version string }{
 		{"first", "one", "v2"}, {"second", "one", "v3"}, {"second", "two", "v4"},
 	} {
