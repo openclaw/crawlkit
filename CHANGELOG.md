@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `output.EscapeLine` and `output.EscapeText` to show control characters in names and messages as codes and keep labels on one line.
+
 ## 0.20.1 - 2026-12-22
 
 **Highlights:** `crawlctl` keeps logs, locks and history with the selected config and shows help for each subcommand. Reading large backups uses less memory. The CodeQL update fixes token redaction in debug artifacts.

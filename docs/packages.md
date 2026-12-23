@@ -173,7 +173,7 @@ shorter client or context deadlines still take precedence.
 ## App contracts
 
 - `control` defines crawler metadata, command manifests, status payloads, contact exports, and database inventories for launchers and automation.
-- `output` writes text, JSON, and log-oriented command output.
+- `output` writes text, JSON, and log-oriented command output. `EscapeLine` and `EscapeText` show control characters in labels and message bodies as codes such as `\u001b`.
 - `progress` provides progress logging that stays readable in terminals and CI logs.
 
 ## Remote archives
