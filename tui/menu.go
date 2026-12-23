@@ -107,12 +107,10 @@ func (m *model) handleMenuMouse(msg tea.MouseMsg) tea.Cmd {
 	return m.runMenuItem(m.menuItems[m.menuIndex])
 }
 
-// menuLines starts with the title, subtitle and a blank line.
 const menuHeadingRows = 3
 
 func (m model) menuIndexAtMouse(x, y int) (int, bool) {
 	area := m.layout().detail
-	// The inline viewport also renders its own pane title below the border.
 	firstItem := area.y + 2 + menuHeadingRows
 	if m.menuFloating {
 		area = m.menuRect
