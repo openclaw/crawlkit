@@ -6,16 +6,10 @@ import (
 	"unicode"
 )
 
-// EscapeLine returns value as one line of plain text. Control characters,
-// including tabs and line breaks, become codes such as \u001b. Use it for names,
-// titles, and other labels.
 func EscapeLine(value string) string {
 	return escapeControls(value, false)
 }
 
-// EscapeText returns value as plain text that keeps tabs and line breaks. Other
-// control characters become codes such as \u001b. Use it for message bodies and
-// formatted JSON.
 func EscapeText(value string) string {
 	return escapeControls(strings.ReplaceAll(value, "\r\n", "\n"), true)
 }
