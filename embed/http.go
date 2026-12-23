@@ -10,7 +10,6 @@ import (
 	"net/http"
 )
 
-// Keep wire fields single-valued, including when the first value was null.
 type responseField[T any] struct {
 	value T
 	seen  bool
@@ -24,8 +23,6 @@ func (f *responseField[T]) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &f.value)
 }
 
-// embeddingArray contains only JSON numbers or arrays of numbers. Reject null
-// before encoding/json can retain an old coordinate or synthesize a zero.
 type embeddingArray[T any] []T
 
 func (values *embeddingArray[T]) UnmarshalJSON(data []byte) error {
@@ -35,8 +32,6 @@ func (values *embeddingArray[T]) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*[]T)(values))
 }
 
-// A decoder can consume the last complete JSON value before reporting the
-// error returned with its bytes. Replay that error on the next read.
 type responseReader struct {
 	body io.Reader
 	err  error
