@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 )
 
-// Keep displayed rows independent of slices and maps reused by a refresh source.
 func cloneItems(items []Item) []Item {
 	out := slices.Clone(items)
 	for i := range out {
@@ -181,8 +180,6 @@ func copyStringMap(values map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(values))
-	// Prefer the exact display key. Otherwise use the first raw spelling
-	// in lexical order when whitespace or formatting collapses two keys.
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		display := cleanText(key)
 		if _, exists := out[display]; !exists || key == display {

@@ -1683,7 +1683,6 @@ func TestUnchangedRefreshKeepsSelectedOccurrence(t *testing.T) {
 			Refresh: func(context.Context) ([]Item, error) { return items, nil }})
 		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 		m = updated.(model)
-		// The selection can change while the refresh command is in flight.
 		m.selectItemIndex(1)
 		updated, _ = m.Update(cmd())
 		m = updated.(model)
