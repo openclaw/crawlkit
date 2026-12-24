@@ -217,7 +217,6 @@ func fileManifestRows(files []FileManifest) int {
 	return rows
 }
 
-// Snapshot rows bind values by name, so physical column order is immaterial.
 func sameColumns(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
