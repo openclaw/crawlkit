@@ -60,6 +60,15 @@ func TestShardAssignmentMaximizesHealthyReuse(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if i == 0 && req.path == base && healthy&bit[base] != 0 {
+					want := base
+					if req.table == "b" && healthy&bit[sibling] != 0 {
+						want = sibling
+					}
+					if !ok || selection.entry.Path != want {
+						t.Fatalf("table %s, healthy %04b: first path %q (ok=%t), want %q", req.table, healthy, selection.entry.Path, ok, want)
+					}
+				}
 				if ok {
 					used[selection] = i
 				}
