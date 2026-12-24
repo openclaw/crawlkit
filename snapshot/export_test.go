@@ -462,10 +462,15 @@ func TestExportChecksSQLiteTableIdentityBeforeWriting(t *testing.T) {
 	before := packBytes(t, root, prior)
 	for _, alias := range []string{"items", "ITEMS", "iTeMs"} {
 		t.Run(alias, func(t *testing.T) {
-			// Empty tables have no shard collisions to incidentally reject a duplicate.
-			_, err := Export(ctx, ExportOptions{DB: db, RootDir: root, Tables: []string{"items", alias}})
-			if err == nil || !strings.Contains(err.Error(), "same SQLite table") {
-				t.Fatalf("expected duplicate SQLite table error, got %v", err)
+			fresh := filepath.Join(t.TempDir(), "pack")
+			for _, target := range []string{root, fresh} {
+				_, err := Export(ctx, ExportOptions{DB: db, RootDir: target, Tables: []string{"items", alias}})
+				if err == nil || !strings.Contains(err.Error(), "same SQLite table") {
+					t.Fatalf("expected duplicate SQLite table error for %q, got %v", target, err)
+				}
+			}
+			if _, err := os.Lstat(fresh); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("fresh output path after duplicate table error: %v", err)
 			}
 			if !reflect.DeepEqual(before, packBytes(t, root, prior)) {
 				t.Fatal("ambiguous export replaced the previous manifest")
