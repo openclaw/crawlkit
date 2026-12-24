@@ -46,6 +46,30 @@ func TestCreateImmutableTagPreservesNonCommitObjects(t *testing.T) {
 			}
 		})
 	}
+	t.Run("ref appears before update", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("uses a POSIX Git wrapper")
+		}
+		wrapped := opts
+		wrapped.Git = filepath.Join(t.TempDir(), "git-wrapper")
+		script := `#!/bin/sh
+if [ "$1" = update-ref ] && [ "$2" = refs/tags/snapshot/appeared ]; then
+	git update-ref "$2" HEAD:manifest.json "" || exit 1
+fi
+exec git "$@"
+`
+		if err := os.WriteFile(wrapped.Git, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := CreateImmutableTag(ctx, wrapped, "snapshot/appeared"); err == nil || name != "" {
+			t.Errorf("creating contested tag = %q, %v, want an empty name and an error", name, err)
+		}
+		out, err := output(ctx, repo, "git", "rev-parse", "refs/tags/snapshot/appeared", "HEAD:manifest.json")
+		ids := strings.Fields(out)
+		if err != nil || len(ids) != 2 || ids[0] != ids[1] {
+			t.Fatalf("tag and competing blob = %q, error %v", out, err)
+		}
+	})
 	for range 2 {
 		if tag, err := CreateImmutableTag(ctx, opts, "snapshot/new"); err != nil || tag != "snapshot/new" {
 			t.Fatalf("creating or reusing same-commit tag = %q, %v", tag, err)
