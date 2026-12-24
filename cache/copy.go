@@ -14,7 +14,6 @@ func copyLimited(dst io.Writer, src io.Reader, limit int64) (copied int64, excee
 	if err != nil || copied < limit {
 		return copied, false, err
 	}
-	// Probe separately so a MaxInt64 limit never overflows.
 	extra, err := io.CopyN(io.Discard, src, 1)
 	if errors.Is(err, io.EOF) {
 		err = nil
