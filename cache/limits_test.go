@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSnapshotsPreserveDataAtMaximumLimit(t *testing.T) {
@@ -52,6 +54,16 @@ func TestCopyLimitedStopsAfterOverflowProbe(t *testing.T) {
 	copied, exceeded, err := copyLimited(&target, source, 3)
 	if err != nil || !exceeded || copied != 3 || target.String() != "abc" || source.Len() != 2 {
 		t.Fatalf("copy = %d, %t, %v, %q; unread = %d", copied, exceeded, err, target.String(), source.Len())
+	}
+}
+
+func TestCopyLimitedReturnsProbeError(t *testing.T) {
+	probeErr := errors.New("probe failed")
+	source := io.MultiReader(strings.NewReader("abc"), iotest.ErrReader(probeErr))
+	var target bytes.Buffer
+	copied, exceeded, err := copyLimited(&target, source, 3)
+	if !errors.Is(err, probeErr) || exceeded || copied != 3 || target.String() != "abc" {
+		t.Fatalf("copy = %d, %t, %v, %q; want 3, false, probe error, and abc", copied, exceeded, err, target.String())
 	}
 }
 
