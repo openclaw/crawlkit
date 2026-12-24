@@ -131,8 +131,6 @@ type shardAssignment struct {
 	entry   ShardEntry
 }
 
-// Move an earlier selection only when this record has no free, verified
-// candidate. A physical name can also be another record's logical name.
 func (r *shardReuse) assign(ctx context.Context, cfg Config, old Manifest, dest *shardAssignment, seen map[string]bool) (bool, error) {
 	req := dest.request
 	for _, move := range []bool{false, true} {
