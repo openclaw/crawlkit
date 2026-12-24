@@ -16,7 +16,6 @@ func TestShardAssignmentMaximizesHealthyReuse(t *testing.T) {
 		{Table: "a", Path: base, SHA256: hash}, {Table: "a", Path: child, SHA256: hash},
 		{Table: "a", Path: grandchild, SHA256: hash}, {Table: "b", Path: sibling, SHA256: hash},
 	}}
-	// A set bit names an eligible physical object in prior.Shards.
 	type choice struct {
 		table, path string
 		eligible    int
@@ -55,10 +54,17 @@ func TestShardAssignmentMaximizesHealthyReuse(t *testing.T) {
 			}
 			used := map[*shardAssignment]int{}
 			for i, req := range sequence {
+				free := healthy & req.eligible
+				for previous := range used {
+					free &^= bit[previous.entry.Path]
+				}
 				selection := &shardAssignment{request: shardRequest{req.table, req.path, hash, 2}, entry: ShardEntry{Rows: 1}}
 				ok, err := pool.assign(t.Context(), Config{}, prior, selection, map[string]bool{})
 				if err != nil {
 					t.Fatal(err)
+				}
+				if free != 0 && (!ok || free&bit[selection.entry.Path] == 0) {
+					t.Fatalf("request %v, free %04b: selected %q (ok=%t)", req, free, selection.entry.Path, ok)
 				}
 				if i == 0 && req.path == base && healthy&bit[base] != 0 {
 					want := base
