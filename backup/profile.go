@@ -322,8 +322,6 @@ func validateInitialGitDir(dir string) error {
 		case "objects", "refs":
 			// These are verified below, including every descendant.
 		case "branches":
-			// Some Git templates include this legacy directory. Only its
-			// empty, nonsymlink form belongs to an unused repository.
 			if !entry.IsDir() {
 				return fmt.Errorf("unexpected Git metadata %s", entry.Name())
 			}
