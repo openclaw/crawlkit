@@ -92,8 +92,6 @@ func (r *shardReuse) check(ctx context.Context, cfg Config, key shardCheck) (int
 	return size, ok, err
 }
 
-// Prefer the original table when a legacy unversioned object and generated
-// objects share a logical path. An unversioned object can also survive a rename.
 func (m Manifest) logicalEntries(table, rel, hash string) iter.Seq[ShardEntry] {
 	return func(yield func(ShardEntry) bool) {
 		unversioned, found := m.Entry(rel)
