@@ -65,7 +65,7 @@ func TestCopyStableRetriesWhenWriterChangesSource(t *testing.T) {
 		afterCopy: func(attempt int) {
 			attempts = attempt
 			if attempt < 3 {
-				writeFile(t, src, strings.Repeat("x", attempt+5)) // writer grows the file
+				writeFile(t, src, strings.Repeat("x", attempt+5))
 			}
 		},
 	})
@@ -430,7 +430,6 @@ func TestCopyStableFileDoesNotWritePastApprovedSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The source grows on the same inode between the preflight stat and open.
 	f, err := os.OpenFile(src, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -444,8 +443,8 @@ func TestCopyStableFileDoesNotWritePastApprovedSize(t *testing.T) {
 	if err != nil || reason == "" {
 		t.Fatalf("reason=%q err=%v, want a retryable change", reason, err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "store.db")); err == nil && info.Size() > before.Size() {
-		t.Fatalf("wrote %d bytes, approved %d", info.Size(), before.Size())
+	if _, err := os.Lstat(filepath.Join(dir, "store.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged copy after source growth: Lstat error = %v, want %v", err, os.ErrNotExist)
 	}
 }
 
