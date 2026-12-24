@@ -414,6 +414,15 @@ func TestDecodeJSONLKeepsAcceptedRowsOnSyntaxError(t *testing.T) {
 	}
 }
 
+func TestEncodeJSONLCountsTrailingNewlineInRowLimit(t *testing.T) {
+	const limit = 16 * 1024 * 1024
+	value := strings.Repeat("x", limit-len(`""`))
+	data, count, err := EncodeJSONL([]string{"ok", value})
+	if err == nil || data != nil || count != 0 {
+		t.Fatalf("one byte over the row limit: bytes = %d, count = %d, error = %v", len(data), count, err)
+	}
+}
+
 func TestJSONLRowLimitAllowsMultipleBoundaryRows(t *testing.T) {
 	const limit = 16 * 1024 * 1024
 	const emptyStringRow = "\"\"\n"

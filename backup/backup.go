@@ -443,7 +443,6 @@ func encodeJSONL(ctx context.Context, rows any) ([]byte, int, error) {
 		if err := enc.Encode(value.Index(i).Interface()); err != nil {
 			return nil, 0, err
 		}
-		// Include the encoder's newline in the decoder scanner buffer limit.
 		if buf.Len()-start > maxJSONLRowBytes {
 			return nil, 0, fmt.Errorf("JSONL row exceeds %d bytes including newline", maxJSONLRowBytes)
 		}
