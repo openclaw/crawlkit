@@ -320,7 +320,7 @@ func validateInitialGitDir(dir string) error {
 				}
 			}
 		case "objects", "refs":
-			// These are verified below, including every descendant.
+			continue
 		case "branches":
 			if !entry.IsDir() {
 				return fmt.Errorf("unexpected Git metadata %s", entry.Name())

@@ -609,15 +609,13 @@ func TestProfileHybridRequiresNewGitRoot(t *testing.T) {
 		if n != 1 || string(profileRead(t, filepath.Join(target, "media/file.txt"))) != profileMedia {
 			t.Fatal("retained classic media did not recover")
 		}
-		// Even when the branch and reflog disappear, real dangling Git objects
-		// still identify this as retained history rather than a fresh init.
 		profileGit(t, classic.Repo, "update-ref", "-d", "refs/heads/main")
 		for _, name := range []string{"logs", "index", "COMMIT_EDITMSG"} {
 			profileOK(t, os.RemoveAll(filepath.Join(classic.Repo, ".git", name)))
 		}
 		before = publishedFiles(t, classic.Repo)
 		_, err = WriteSnapshot(t.Context(), hybrid, profileShards(), Manifest{})
-		profileFail(t, err, "retained objects or references")
+		profileFail(t, err, "Git objects contains retained objects or references")
 		if !reflect.DeepEqual(before, publishedFiles(t, classic.Repo)) {
 			t.Fatal("hybrid refusal changed dangling classic objects")
 		}
