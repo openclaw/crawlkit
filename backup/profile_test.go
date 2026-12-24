@@ -732,11 +732,13 @@ func TestSnapshotRefreshUsesCurrentRecordMetadata(t *testing.T) {
 				case "row count":
 					prior.Shards[0].Rows++
 				case "renamed legacy table":
-					// Early archives stored the shard at its logical path.
 					stored, err := ResolveShardPath(cfg.Repo, prior.Shards[0].Path)
 					profileOK(t, err)
 					legacy, err := ResolveShardPath(cfg.Repo, shards[0].Path)
 					profileOK(t, err)
+					if stored == legacy {
+						t.Fatalf("new shard already uses the legacy logical path %q", legacy)
+					}
 					profileOK(t, os.Rename(stored, legacy))
 					prior.Shards[0].Path = shards[0].Path
 					shards[0].Table = "renamed"
