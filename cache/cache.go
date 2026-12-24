@@ -88,7 +88,6 @@ func SnapshotFile(opts SnapshotOptions) (Snapshot, error) {
 	if err := tmp.Close(); err != nil {
 		return Snapshot{}, fmt.Errorf("close snapshot: %w", err)
 	}
-	// Link publishes the complete file only if this name is still available.
 	if err := os.Link(tmpPath, target); err != nil {
 		return Snapshot{}, fmt.Errorf("commit snapshot: %w", err)
 	}
