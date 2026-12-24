@@ -400,8 +400,6 @@ func copyStableFile(ctx context.Context, f *stableSource, dir string, buffer []b
 		return false, filepath.Base(f.path) + " was swapped between stat and open", nil
 	}
 	f.opened = opened
-	// The size and space checks approved before.Size(). A source that grew
-	// since then is unstable: report it before writing anything.
 	if opened.Size() != f.before.Size() {
 		return false, fmt.Sprintf("%s size %d before, %d at open", filepath.Base(f.path), f.before.Size(), opened.Size()), nil
 	}
