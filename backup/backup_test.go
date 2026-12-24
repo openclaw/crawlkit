@@ -416,7 +416,8 @@ func TestDecodeJSONLKeepsAcceptedRowsOnSyntaxError(t *testing.T) {
 
 func TestJSONLRowLimitAllowsMultipleBoundaryRows(t *testing.T) {
 	const limit = 16 * 1024 * 1024
-	value := strings.Repeat("x", limit-3) // Two JSON quotes and the newline fill the row limit.
+	const emptyStringRow = "\"\"\n"
+	value := strings.Repeat("x", limit-len(emptyStringRow))
 	plaintext, count, err := EncodeJSONL([]string{value, value})
 	if err != nil {
 		t.Fatal(err)
@@ -462,13 +463,15 @@ func TestBackupArchiveUsesSelectedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{Repo: spelling, Identity: identity, Recipients: []string{recipient}}
-	// The low-level writer can create the archive before a manifest exists.
 	prior, err := WriteShard(cfg, Manifest{}, "records", "data/prior.age", []byte("prior"), 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(selected, filepath.FromSlash(prior.Path))); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(selected, "manifest.json")); !os.IsNotExist(err) {
+		t.Fatalf("manifest after writing the first shard: %v", err)
 	}
 	if err := WriteManifest(spelling, Manifest{Format: 1}); err != nil {
 		t.Fatal(err)
