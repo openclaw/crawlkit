@@ -541,9 +541,9 @@ func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
 			if err != nil || string(data) != "new" {
 				t.Fatalf("previous main still installed: %q, %v", data, err)
 			}
-			// A failed second capture also releases its stage without reading dir.
-			if _, err := SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "db", MaxFileBytes: 1}); err == nil {
-				t.Fatal("capture exceeded its byte limit")
+			_, err = SnapshotSQLite(SQLiteSnapshotOptions{SourcePath: source, DestinationDir: dir, Name: "db", MaxFileBytes: 1})
+			if err == nil || !strings.Contains(err.Error(), "exceeds limit 1") {
+				t.Fatalf("want a byte-limit error from the second capture, got %v", err)
 			}
 			if err := os.Chmod(dir, 0o700); err != nil {
 				t.Fatal(err)
@@ -551,6 +551,11 @@ func TestSQLiteBundleCanReplaceInUnlistableDirectory(t *testing.T) {
 			entries, err := os.ReadDir(dir)
 			if err != nil || len(entries) != len(s.Files) {
 				t.Fatalf("unexpected destination entries after cleanup: %v, %v", entries, err)
+			}
+			for _, file := range s.Files {
+				if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+					t.Fatalf("published file %q after failed capture: %v, %v", file, info, err)
+				}
 			}
 		})
 	}
