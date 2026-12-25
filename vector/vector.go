@@ -78,8 +78,6 @@ func CosineSimilarity(query []float32, queryNorm float64, candidate []float32) (
 	if math.IsNaN(score) || math.IsInf(score, 0) {
 		return score, nil
 	}
-	// Independently rounded norms can place exactly parallel vectors inside
-	// the unit endpoints. Preserve an explicitly supplied nonstandard norm.
 	if score != 0 && score > -1 && score < 1 && parallel(query, candidate) && queryNorm == Norm(query) {
 		return math.Copysign(1, score), nil
 	}
@@ -100,7 +98,6 @@ func parallel(query, candidate []float32) bool {
 			pivotQ, pivotC = q, c
 			continue
 		}
-		// A product of two finite binary32 coordinates is exact in binary64.
 		if q*pivotC != c*pivotQ {
 			return false
 		}
