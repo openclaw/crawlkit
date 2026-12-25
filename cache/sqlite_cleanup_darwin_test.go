@@ -88,8 +88,6 @@ func TestSnapshotSQLiteReportsReachableRollbackDirectory(t *testing.T) {
 	writeFile(t, filepath.Join(base, "source"), "new database")
 	target := filepath.Join(base, "physical", "dest", "copy.db")
 	writeFile(t, target, "previous database")
-	// Moving the old database aside is allowed. Both ways back to its
-	// fixed destination name (installing and restoring) must fail.
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-write-create (literal %q))", target)
 	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run=^TestSnapshotSQLiteReportsReachableRollbackDirectory$", "--", child, base)
 	if out, err := cmd.CombinedOutput(); err != nil {
