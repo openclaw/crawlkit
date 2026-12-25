@@ -467,6 +467,14 @@ func decryptFilePayload(identity age.Identity, ciphertext io.Reader) ([]byte, er
 	return plaintext, nil
 }
 
+func createRestoreStage(target string) (*os.File, error) {
+	pattern := "..r-"
+	if strings.HasPrefix(filepath.Base(target), "..") {
+		pattern = ".r-"
+	}
+	return os.CreateTemp(filepath.Dir(target), pattern)
+}
+
 func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reader, destination *restoreDirectory, logical string, record fileIndexRecord) (bool, error) {
 	decrypted, err := age.Decrypt(ciphertext, identity)
 	if err != nil {
@@ -481,13 +489,7 @@ func restoreFile(ctx context.Context, identity age.Identity, ciphertext io.Reade
 	if err != nil {
 		return false, err
 	}
-	// Keep the stage short even when the destination occupies a full name.
-	// Use a different leading dot count so the stage cannot be the destination.
-	pattern := "..r-"
-	if strings.HasPrefix(filepath.Base(target), "..") {
-		pattern = ".r-"
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), pattern)
+	tmp, err := createRestoreStage(target)
 	if err != nil {
 		return false, err
 	}
