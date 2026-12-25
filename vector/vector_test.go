@@ -155,3 +155,24 @@ func TestCosineEndpointsAcrossFloat32Scales(t *testing.T) {
 		}
 	}
 }
+
+func TestCosineSimilarityPreservesInteriorScores(t *testing.T) {
+	t.Run("caller-supplied norm", func(t *testing.T) {
+		query := []float32{1, 0}
+		for _, direction := range []float32{-1, 1} {
+			score, err := CosineSimilarity(query, 2, []float32{direction, 0})
+			if err != nil || score != float64(direction)/2 {
+				t.Fatalf("direction %v: score %v, error %v", direction, score, err)
+			}
+		}
+	})
+
+	t.Run("nearly parallel coordinates", func(t *testing.T) {
+		query := []float32{4096, 4097}
+		candidate := []float32{4097, 4098}
+		score, err := CosineSimilarity(query, Norm(query), candidate)
+		if err != nil || !(score > 0 && score < 1) {
+			t.Fatalf("expected an interior score, got %v, error %v", score, err)
+		}
+	})
+}
