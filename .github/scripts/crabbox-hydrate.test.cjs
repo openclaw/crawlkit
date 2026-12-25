@@ -55,9 +55,16 @@ test('the lease-scoped stop signal ends the hydration job immediately', (t) => {
   writeFileSync(join(actions, 'cbx_test123.stop'), '');
   const bin = join(home, 'bin');
   mkdirSync(bin);
-  // A missed stop signal must fail promptly instead of sleeping for 90 minutes.
   writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 42\n', { mode: 0o755 });
   env.PATH = `${bin}:${env.PATH}`;
-  const result = spawnSync('bash', ['-c', runStep('Keep Crabbox job alive')], { env, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
+  const keepAlive = (id) => spawnSync('bash', ['-c', runStep('Keep Crabbox job alive')], {
+    env: { ...env, CRABBOX_ID: id },
+    encoding: 'utf8',
+    timeout: 10000,
+  });
+  const stopped = keepAlive(env.CRABBOX_ID);
+  assert.equal(stopped.status, 0, stopped.stderr);
+
+  const other = keepAlive('cbx_other');
+  assert.equal(other.status, 42, other.stderr);
 });
