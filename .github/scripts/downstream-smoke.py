@@ -53,7 +53,6 @@ def normalized(value, runtime):
 def comparable(result):
     assert result["passed"], "cannot compare an incomplete or failing smoke"
     values = normalized(result["json"], result["runtime"])
-    # control.NewStatus records wall time; no other field may be ignored.
     timestamp = values["status"]["generated_at"]
     assert isinstance(timestamp, str) and timestamp, "missing status timestamp"
     values["status"]["generated_at"] = "<generated-at>"
