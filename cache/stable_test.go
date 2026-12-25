@@ -663,8 +663,6 @@ func TestCopyStablePreservesTempDirectoryErrors(t *testing.T) {
 		if !errors.Is(err, lookup.Err) || path != "" {
 			t.Fatalf("copy with unavailable parent returned %q, %v; want %v", path, err, lookup.Err)
 		}
-		// For a missing parent MkdirTemp returns the lookup error for
-		// the original path, including any trailing parent component.
 		var pathErr *os.PathError
 		if errors.Is(nativeErr, os.ErrNotExist) && (!errors.As(err, &pathErr) || pathErr.Path != parent) {
 			t.Fatalf("lost original missing parent %q: %v", parent, err)
