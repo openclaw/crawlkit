@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func TestOpenReadOnlySeesUncheckpointedCommit(t *testing.T) {
@@ -1117,7 +1118,7 @@ func TestDBCreationCollisionPreservesTransactionLock(t *testing.T) {
 		var n int
 		err = db.QueryRowContext(ctx, "select count(*) from retained").Scan(&n)
 		var sqliteErr *sqlite.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != 5 { // SQLITE_BUSY
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_BUSY {
 			t.Fatalf("reader during exclusive transaction: %v", err)
 		}
 		return
