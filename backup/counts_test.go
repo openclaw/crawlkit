@@ -52,3 +52,27 @@ func TestWriteSnapshotPublishesChangedEmptyCountKey(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReadManifestDistinguishesCountKeysFromFieldAliases(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeManifest(`{"format":2,"COUNTS":{"Rows":1,"rows":2}}`)
+	manifest, err := ReadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Counts) != 2 || manifest.Counts["Rows"] != 1 || manifest.Counts["rows"] != 2 {
+		t.Fatalf("counts = %#v", manifest.Counts)
+	}
+
+	writeManifest(`{"format":2,"Counts":{"Rows":1},"counts":{"rows":2}}`)
+	if _, err := ReadManifest(dir); err == nil || err.Error() != "duplicate backup manifest key" {
+		t.Fatalf("duplicate counts field error = %v", err)
+	}
+}
