@@ -79,8 +79,6 @@ func exactSearch[T any](ctx context.Context, query []float32, candidates []Searc
 			return nil, err
 		}
 		score, err := CosineSimilarity(query, queryNorm, candidate.Vector)
-		// Non-finite coordinates propagate through the dot product and norm.
-		// Only rescan failures to report the offending coordinate or empty input.
 		if len(candidate.Vector) == 0 || !validScore(score, nil) {
 			err = validateSearchVector(candidate.Vector, len(query), "candidate", false)
 		}
