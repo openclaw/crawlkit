@@ -828,6 +828,30 @@ func checkRestoreWithoutListing(t *testing.T, root string) {
 	}
 }
 
+func TestRestoreStageNameDiffersFromDestination(t *testing.T) {
+	for _, name := range []string{".r-123", "..r-123"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			stage, err := createRestoreStage(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stage.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := filepath.Dir(stage.Name()); got != dir {
+				t.Fatalf("stage directory = %q, want %q", got, dir)
+			}
+			base := filepath.Base(stage.Name())
+			stageDots := len(base) - len(strings.TrimLeft(base, "."))
+			targetDots := len(name) - len(strings.TrimLeft(name, "."))
+			if stageDots == 0 || stageDots == targetDots {
+				t.Fatalf("stage %q must be hidden and have a different leading dot count from target %q", base, name)
+			}
+		})
+	}
+}
+
 func longAttachmentName(t *testing.T, target string) string {
 	t.Helper()
 	for n := 255; n > 0; n-- {
