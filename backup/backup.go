@@ -981,8 +981,6 @@ func validateManifestJSON(data []byte) error {
 						return err
 					}
 					name, ok := key.(string)
-					// Struct-field aliases are case-insensitive in encoding/json.
-					// Count keys are application-owned, case-sensitive map keys.
 					if depth == 0 && strings.EqualFold(name, "counts") {
 						childFoldKeys = false
 					}
