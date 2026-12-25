@@ -268,7 +268,6 @@ for name in baseline candidate; do
     phase_env "$phase" GOPROXY=https://proxy.golang.org \
       GOFLAGS="-modfile=$phase/modules/go.mod -mod=mod -p=2" \
       go mod edit "-replace=github.com/openclaw/crawlkit=$phase/library"
-    # Normalize only private test inputs for the linked library's requirements.
     phase_env "$phase" GOPROXY=https://proxy.golang.org \
       GOFLAGS="-modfile=$phase/modules/go.mod -mod=mod -p=2" \
       go list -deps -test "$suite" > "$phase/packages.txt"
