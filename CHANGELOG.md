@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update the TruffleHog action and the secret scanner it runs to 3.100.2. Thanks @dependabot.
+
 - Add `output.EscapeLine` and `output.EscapeText` to show control characters in names and messages as codes and keep labels on one line.
 
 - Show remaining control characters in terminal browser rows and details as codes.
