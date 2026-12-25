@@ -130,9 +130,7 @@ func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool)
 		return out
 	}
 
-	// Original indexes preserve stable ties even when a heap replacement
-	// moves an earlier item past an equivalent one.
-	order := func(i, j int) int {
+	compareRankThenIndex := func(i, j int) int {
 		return cmp.Or(compare(items[i], items[j]), cmp.Compare(i, j))
 	}
 	best := make([]int, limit)
@@ -140,15 +138,15 @@ func TopK[T any](items []Scored[T], limit int, tieLess func(left, right T) bool)
 		best[i] = i
 	}
 	for i := limit/2 - 1; i >= 0; i-- {
-		siftWorstDown(best, i, order)
+		siftWorstDown(best, i, compareRankThenIndex)
 	}
 	for i := limit; i < len(items); i++ {
-		if order(i, best[0]) < 0 {
+		if compareRankThenIndex(i, best[0]) < 0 {
 			best[0] = i
-			siftWorstDown(best, 0, order)
+			siftWorstDown(best, 0, compareRankThenIndex)
 		}
 	}
-	slices.SortFunc(best, order)
+	slices.SortFunc(best, compareRankThenIndex)
 	out := make([]Scored[T], limit)
 	for i, index := range best {
 		out[i] = items[index]
