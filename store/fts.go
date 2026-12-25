@@ -11,8 +11,6 @@ import (
 )
 
 func FTS5Phrase(value string) string {
-	// FTS5 stops parsing MATCH at a NUL byte. Its default tokenizer treats
-	// that byte as a separator in indexed text.
 	value = strings.ReplaceAll(value, "\x00", " ")
 	return `"` + strings.ReplaceAll(strings.TrimSpace(value), `"`, `""`) + `"`
 }
