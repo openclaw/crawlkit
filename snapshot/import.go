@@ -213,6 +213,10 @@ func importTable(ctx context.Context, tx *sql.Tx, rootDir string, table TableMan
 		return 0, nil
 	}
 	reportImportProgress(progress, ImportProgress{Phase: "table_start", Table: table.Name, FileCount: len(files), TotalRows: table.Rows})
+	var insert rowInsert
+	if importRow == nil {
+		importRow = insert.exec
+	}
 	totalRows := 0
 	for index, entry := range files {
 		rel := entry.Path
@@ -242,6 +246,11 @@ func importTable(ctx context.Context, tx *sql.Tx, rootDir string, table TableMan
 		fileProgress.Phase = "file_done"
 		fileProgress.Rows = rows
 		reportImportProgress(progress, fileProgress)
+	}
+	if insert.stmt != nil {
+		if err := insert.stmt.Close(); err != nil {
+			return totalRows, fmt.Errorf("close insert for %s: %w", table.Name, err)
+		}
 	}
 	return totalRows, nil
 }
@@ -282,11 +291,7 @@ func importJSONLGzip(ctx context.Context, tx *sql.Tx, reader io.Reader, table st
 				continue
 			}
 		}
-		importFunc := importRow
-		if importFunc == nil {
-			importFunc = insertRow
-		}
-		if err := importFunc(ctx, tx, table, row); err != nil {
+		if err := importRow(ctx, tx, table, row); err != nil {
 			return rows, err
 		}
 		rows++
@@ -331,10 +336,60 @@ func deleteImportTable(ctx context.Context, tx *sql.Tx, table string, deleteTabl
 	return nil
 }
 
+type rowInsert struct {
+	table   string
+	columns []string
+	stmt    *sql.Stmt
+}
+
+func (s *rowInsert) exec(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
+	if s.stmt == nil {
+		query, cols, err := insertSQL(table, row)
+		if err != nil {
+			return err
+		}
+		stmt, err := tx.PrepareContext(ctx, query)
+		if err != nil {
+			return fmt.Errorf("insert %s row: %w", table, err)
+		}
+		*s = rowInsert{table: table, columns: cols, stmt: stmt}
+	}
+	if s.table != table || len(s.columns) != len(row) {
+		return insertRow(ctx, tx, table, row)
+	}
+	args := make([]any, len(row))
+	for i, col := range s.columns {
+		value, ok := row[col]
+		if !ok {
+			return insertRow(ctx, tx, table, row)
+		}
+		args[i] = value
+	}
+	if _, err := s.stmt.ExecContext(ctx, args...); err != nil {
+		return fmt.Errorf("insert %s row: %w", table, err)
+	}
+	return nil
+}
+
 func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any) error {
-	tableName, err := sqlident.Quote(table)
+	query, cols, err := insertSQL(table, row)
 	if err != nil {
 		return err
+	}
+	args := make([]any, len(cols))
+	for i, col := range cols {
+		args[i] = row[col]
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("insert %s row: %w", table, err)
+	}
+	return nil
+}
+
+func insertSQL(table string, row map[string]any) (string, []string, error) {
+	tableName, err := sqlident.Quote(table)
+	if err != nil {
+		return "", nil, err
 	}
 	cols := make([]string, 0, len(row))
 	for col := range row {
@@ -343,21 +398,19 @@ func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any
 	sort.Strings(cols)
 	quoted := make([]string, 0, len(cols))
 	holders := make([]string, 0, len(cols))
-	args := make([]any, 0, len(cols))
 	seen := make(map[string]bool, len(cols))
 	for _, col := range cols {
 		key := sqlident.Key(col)
 		if seen[key] {
-			return fmt.Errorf("duplicate SQLite column %q in row for table %q", col, table)
+			return "", nil, fmt.Errorf("duplicate SQLite column %q in row for table %q", col, table)
 		}
 		seen[key] = true
 		name, err := sqlident.Quote(col)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		quoted = append(quoted, name)
 		holders = append(holders, "?")
-		args = append(args, row[col])
 	}
 	stmt := fmt.Sprintf(
 		"insert or replace into %s(%s) values(%s)",
@@ -365,10 +418,7 @@ func insertRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any
 		strings.Join(quoted, ","),
 		strings.Join(holders, ","),
 	)
-	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-		return fmt.Errorf("insert %s row: %w", table, err)
-	}
-	return nil
+	return stmt, cols, nil
 }
 
 func selectImportFiles(plan TableImportPlan) (TableManifest, error) {

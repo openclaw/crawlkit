@@ -16,7 +16,7 @@ import (
 	"github.com/openclaw/crawlkit/store"
 )
 
-func exportTestDB(t *testing.T, schema string) *sql.DB {
+func exportTestDB(t testing.TB, schema string) *sql.DB {
 	t.Helper()
 	s, err := store.Open(context.Background(), store.Options{
 		Path: filepath.Join(t.TempDir(), "test.db"), Schema: schema, MaxOpenConns: 2,
