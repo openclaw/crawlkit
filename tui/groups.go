@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -74,6 +76,13 @@ func (m *model) sortFiltered() {
 }
 
 func (m model) sortItemIndexes(indexes []int, mode sortMode) {
+	if len(indexes) < 2 {
+		return
+	}
+	if mode == sortNewest || mode == sortOldest {
+		m.sortItemTimes(indexes, mode == sortNewest)
+		return
+	}
 	sort.SliceStable(indexes, func(i, j int) bool {
 		left, right := indexes[i], indexes[j]
 		if less, ok := compareItems(m.items[left], m.items[right], mode); ok {
@@ -451,10 +460,6 @@ func markActiveSort(label string, active bool) string {
 
 func compareItems(left, right Item, mode sortMode) (bool, bool) {
 	switch mode {
-	case sortNewest:
-		return compareItemTime(left, right, true)
-	case sortOldest:
-		return compareItemTime(left, right, false)
 	case sortTitle:
 		return compareStrings(left.Title, right.Title)
 	case sortKind:
@@ -470,10 +475,29 @@ func compareItems(left, right Item, mode sortMode) (bool, bool) {
 	}
 }
 
-func compareItemTime(left, right Item, newest bool) (bool, bool) {
-	leftTime, leftOK := itemSortTime(left)
-	rightTime, rightOK := itemSortTime(right)
-	return compareTimes(leftTime, leftOK, rightTime, rightOK, newest)
+func (m model) sortItemTimes(indexes []int, newest bool) {
+	type timedIndex struct {
+		index int
+		at    time.Time
+		valid bool
+	}
+	keys := make([]timedIndex, len(indexes))
+	for i, index := range indexes {
+		at, valid := itemSortTime(m.items[index])
+		keys[i] = timedIndex{index: index, at: at, valid: valid}
+	}
+	slices.SortFunc(keys, func(a, b timedIndex) int {
+		if less, ok := compareTimes(a.at, a.valid, b.at, b.valid, newest); ok {
+			if less {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.index, b.index)
+	})
+	for i, key := range keys {
+		indexes[i] = key.index
+	}
 }
 
 func compareTimes(leftTime time.Time, leftOK bool, rightTime time.Time, rightOK, newest bool) (bool, bool) {
