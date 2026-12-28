@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up date sorting in the archive browser, including rows whose dates are in subtitles.
+
 - Reduce allocations when importing snapshot files with repeated column names.
 
 - Update the TruffleHog action and the secret scanner it runs to 3.100.2. Thanks @dependabot.

@@ -439,7 +439,7 @@ func itemSortTime(item Item) (time.Time, bool) {
 			return t, true
 		}
 	}
-	for _, part := range subtitleParts(item.Subtitle) {
+	for part := range strings.SplitSeq(item.Subtitle, "  ") {
 		if t, ok := parseTimestamp(part); ok {
 			return t, true
 		}
@@ -474,11 +474,12 @@ func shortTimestamp(value string) string {
 }
 
 func parseTimestamp(value string) (time.Time, bool) {
+	const dateWidth = len(time.DateOnly)
 	value = strings.TrimSpace(value)
-	if value == "" {
+	if len(value) <= dateWidth || value[dateWidth] != 'T' {
 		return time.Time{}, false
 	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05Z07:00"} {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
 		if t, err := time.Parse(layout, value); err == nil {
 			return t.UTC(), true
 		}
