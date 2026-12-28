@@ -18,7 +18,7 @@ import (
 	"testing"
 )
 
-func rawValuePack(t *testing.T, lines string) string {
+func rawValuePack(t testing.TB, lines string) string {
 	t.Helper()
 	root := t.TempDir()
 	var data bytes.Buffer
@@ -366,5 +366,70 @@ func TestImportRejectsRepeatedJSONFields(t *testing.T) {
 			assertIntegrityCount(t, db, "select count(*) from things", 1)
 			assertIntegrityCount(t, db, "select count(*) from things where id=9", 1)
 		})
+	}
+}
+
+func TestImportBindsColumnsAfterFiltering(t *testing.T) {
+	root := rawValuePack(t, `{"id":1,"name":"first"}
+{"name":null,"id":9007199254740993}
+{"name":"move","id":3}
+{"id":4,"name":"last"}
+{"id":5}
+`)
+	db := exportTestDB(t, `create table things(id integer primary key, name text default 'absent', label text);`)
+	_, err := Import(t.Context(), ImportOptions{DB: db, RootDir: root, Filter: func(_ string, row map[string]any) (bool, error) {
+		if row["name"] == "move" {
+			row["label"] = row["name"]
+			delete(row, "name")
+		}
+		return true, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err = db.QueryRow(`
+select count(*) = 5 from things where
+ (id = 1 and name = 'first' and label is null) or
+ (id = 9007199254740993 and name is null and label is null) or
+ (id = 3 and name = 'absent' and label = 'move') or
+ (id = 4 and name = 'last' and label is null) or
+ (id = 5 and name = 'absent' and label is null)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("filtered rows match = %v, err = %v", ok, err)
+	}
+}
+
+func TestImportRechecksChangedColumnNames(t *testing.T) {
+	root := rawValuePack(t, `{"id":1,"name":"ok"}
+{"id":2,"ID":3}
+`)
+	db := exportTestDB(t, `create table things(id integer primary key, name text); insert into things values(7, 'original');`)
+	_, err := Import(t.Context(), ImportOptions{DB: db, RootDir: root})
+	if err == nil || !strings.Contains(err.Error(), "duplicate SQLite column") {
+		t.Fatalf("import error = %v", err)
+	}
+	var name string
+	if err := db.QueryRow("select name from things where id = 7").Scan(&name); err != nil || name != "original" {
+		t.Fatalf("original row = %q, err = %v", name, err)
+	}
+}
+
+func BenchmarkImportRepeatedColumns(b *testing.B) {
+	var lines strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&lines, `{"id":%d,"name":"sample","source":"archive","created_at":"2026-01-01","updated_at":null,"folder":3,"count":2,"tag":"a"}`+"\n", i)
+	}
+	db := exportTestDB(b, `create table things(id integer primary key, name, source, created_at, updated_at, folder, count, tag);`)
+	opts := ImportOptions{DB: db, RootDir: rawValuePack(b, lines.String())}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Import(b.Context(), opts); err != nil {
+			b.Fatal(err)
+		}
+	}
+	var n int
+	if err := db.QueryRow("select count(*) from things").Scan(&n); err != nil || n != 1000 {
+		b.Fatalf("row count = %d, err = %v", n, err)
 	}
 }
