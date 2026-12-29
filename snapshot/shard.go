@@ -88,16 +88,10 @@ func exportTable(ctx context.Context, tx *sql.Tx, root *os.Root, generation, tab
 		if err != nil {
 			return TableManifest{}, fmt.Errorf("encode table %s: %w", table, err)
 		}
-		if err := writer.rotateIfNeeded(); err != nil {
+		if err := writer.writeRow(table, data); err != nil {
 			return TableManifest{}, err
-		}
-		if _, err := writer.Write(data); err != nil {
-			return TableManifest{}, fmt.Errorf("write table %s: %w", table, err)
 		}
 		count++
-		if err := writer.finishRow(); err != nil {
-			return TableManifest{}, err
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return TableManifest{}, err
@@ -122,6 +116,16 @@ type shardWriter struct {
 	counter       *countingWriter
 	hasher        hash.Hash
 	gz            *gzip.Writer
+}
+
+func (w *shardWriter) writeRow(table string, data []byte) error {
+	if err := w.rotateIfNeeded(); err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		return fmt.Errorf("write table %s: %w", table, err)
+	}
+	return w.finishRow()
 }
 
 func (w *shardWriter) Write(p []byte) (int, error) {
