@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.2 - 2026-12-29
+
+**Reading files from Git now uses less memory.** The archive browser sorts dates faster and shows control characters as codes.
+
 - Allocate less memory when reading archived files from Git history.
 
 - Speed up date sorting in the archive browser, including rows whose dates are in subtitles.
