@@ -65,11 +65,16 @@ func ReadFileAt(ctx context.Context, opts Options, ref, filePath string) ([]byte
 	if err != nil {
 		return nil, "", err
 	}
-	out, err := output(ctx, opts.RepoPath, opts.Git, "cat-file", "blob", commit+":"+clean)
+	out, err := commandOutput(ctx, opts.RepoPath, opts.Git, blobOutput, "cat-file", "blob", commit+":"+clean)
 	if err != nil {
-		return nil, "", fmt.Errorf("read %s at %s: %w\n%s", clean, ShortRef(commit), err, strings.TrimSpace(out))
+		return nil, "", fmt.Errorf("read %s at %s: %w\n%s", clean, ShortRef(commit), err, strings.TrimSpace(string(out)))
 	}
-	return []byte(out), commit, nil
+	if len(out) == 0 || len(out) < cap(out)/2 {
+		compact := make([]byte, len(out))
+		copy(compact, out)
+		return compact, commit, nil
+	}
+	return out, commit, nil
 }
 
 // CommitsChanging lists commits for a literal file or directory path, not a Git pathspec pattern.

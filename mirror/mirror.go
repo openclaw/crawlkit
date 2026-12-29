@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -605,6 +606,29 @@ func repositoryVariable(entry string) bool {
 }
 
 func output(ctx context.Context, dir, git string, args ...string) (string, error) {
+	out, err := commandOutput(ctx, dir, git, (*exec.Cmd).Output, args...)
+	return string(out), err
+}
+
+func blobOutput(cmd *exec.Cmd) ([]byte, error) {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(stdout)
+	if readErr != nil {
+		_ = stdout.Close()
+	}
+	if err := cmd.Wait(); err != nil {
+		return data, err
+	}
+	return data, readErr
+}
+
+func commandOutput(ctx context.Context, dir, git string, read func(*exec.Cmd) ([]byte, error), args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, git, args...)
 	if dir != "" {
 		cmd.Dir = dir
@@ -612,14 +636,14 @@ func output(ctx context.Context, dir, git string, args ...string) (string, error
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := read(cmd)
 	if err != nil {
 		if canceled := ctx.Err(); canceled != nil {
 			err = canceled
 		}
-		return redactGitURLs(string(out) + "\n" + stderr.String()), err
+		return []byte(redactGitURLs(string(out) + "\n" + stderr.String())), err
 	}
-	return string(out), nil
+	return out, nil
 }
 
 var gitURLPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+`)
