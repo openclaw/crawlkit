@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,25 +50,13 @@ func Run(ctx context.Context, opts Options) error {
 	model.ctx = runCtx
 	program := tea.NewProgram(
 		model,
-		tea.WithContext(runCtx),
+		tea.WithoutSignalHandler(),
 		tea.WithInput(input),
 		tea.WithOutput(output),
 		tea.WithAltScreen(),
 		tea.WithMouseAllMotion(),
 	)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-runCtx.Done():
-			program.Kill()
-		case <-done:
-		}
-	}()
 	_, err := program.Run()
-	close(done)
-	if errors.Is(err, tea.ErrProgramKilled) && runCtx.Err() != nil {
-		return nil
-	}
 	return err
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix a terminal browser shutdown hang and a race closing the input reader when the browser receives an interrupt or termination signal.
+
 ## 0.20.2 - 2026-12-29
 
 **Reading files from Git now uses less memory.** The archive browser sorts dates faster and shows control characters as codes.
