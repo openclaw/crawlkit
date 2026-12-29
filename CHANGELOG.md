@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Fix a terminal browser shutdown hang and a race closing the input reader when the browser receives an interrupt or termination signal.
-
 ## 0.20.2 - 2026-12-29
 
 **Reading files from Git now uses less memory.** The archive browser sorts dates faster and shows control characters as codes.
@@ -11,6 +9,8 @@
 - Allocate less memory when reading archived files from Git history.
 
 - Speed up date sorting in the archive browser, including rows whose dates are in subtitles.
+
+- Fix a terminal browser shutdown hang and a race closing the input reader when the browser receives an interrupt or termination signal.
 
 - Reduce allocations when importing snapshot files with repeated column names.
 
