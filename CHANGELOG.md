@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allocate less memory when reading archived files from Git history.
+
 - Speed up date sorting in the archive browser, including rows whose dates are in subtitles.
 
 - Reduce allocations when importing snapshot files with repeated column names.
